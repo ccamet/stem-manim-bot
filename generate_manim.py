@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageStat
 from google import genai
 from pydantic import BaseModel
+from audio_engine import generate_soundtrack
 
 OUT_DIR = Path('output')
 OUT_DIR.mkdir(exist_ok=True)
@@ -24,6 +25,7 @@ CATEGORIES = [
 class BlenderSpec(BaseModel):
     title: str
     caption_post: str
+    sound_mood: str  # deep_space, math_crystal, or physics_pulse
     code: str
 
 
@@ -122,8 +124,8 @@ def main():
         '6. Do NOT add 3D text objects inside Blender (FFmpeg burns a crisp title cleanly on top).\n'
         '7. End the script by calling render_output("output/raw_3d.mp4").\n'
         '8. For Blender 4.0 safety: never touch deprecated Principled BSDF sockets directly (use the studio_rig material builders), and never use mesh.use_auto_smooth.\n'
-        '9. Keep title short & punchy (3 to 6 words, e.g. "Spacetime Curvature Around Mass", "The Lorenz Strange Attractor").\n'
-        '10. Write a crisp 1-2 sentence caption_post with 4 niche hashtags (#physics #math #3d #science).'
+        '9. Pick sound_mood matching the visual: "deep_space" for space/gravity/orbits, "math_crystal" for geometry/fractals/calculus, or "physics_pulse" for waves/pendulums/magnetism.\n'
+        '10. Keep title short & punchy (3 to 6 words) and write a crisp 1-2 sentence caption_post with 4 niche hashtags (#physics #math #3d #science).'
     )
 
     client = genai.Client()
@@ -134,7 +136,11 @@ def main():
     )
 
     raw_mp4 = sorted(OUT_DIR.glob('raw_3d*.mp4'), key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    bgm_wav = OUT_DIR / 'bgm.wav'
     final_mp4 = OUT_DIR / 'stem_episode.mp4'
+
+    print(f'[AUDIO] Synthesizing ambient soundtrack ({spec.sound_mood})...')
+    generate_soundtrack(str(bgm_wav), duration_sec=14.0, mood=spec.sound_mood)
 
     wrapped_title = '\n'.join(textwrap.wrap(spec.title, width=22))
     title_file = OUT_DIR / 'title.txt'
@@ -152,13 +158,19 @@ def main():
         f"drawtext=text='{WATERMARK}'{font_opt}:fontcolor=white@0.58:fontsize=30:"
         'x=(w-text_w)/2:y=h-295:shadowcolor=black@0.85:shadowx=0:shadowy=3'
     )
+    af = 'lowpass=f=2800,aecho=0.8:0.85:90|180:0.35|0.25,afade=t=in:st=0:d=0.8,afade=t=out:st=12.6:d=1.4,volume=0.85'
 
     subprocess.run(
         [
-            'ffmpeg', '-y', '-i', str(raw_mp4),
+            'ffmpeg', '-y',
+            '-i', str(raw_mp4),
+            '-i', str(bgm_wav),
             '-vf', vf,
+            '-af', af,
+            '-map', '0:v:0', '-map', '1:a:0',
             '-c:v', 'libx264', '-crf', '19', '-preset', 'slow', '-pix_fmt', 'yuv420p',
-            '-movflags', '+faststart',
+            '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
+            '-shortest', '-movflags', '+faststart',
             str(final_mp4),
         ],
         check=True,
@@ -167,7 +179,7 @@ def main():
     (OUT_DIR / 'caption.txt').write_text(f'**{spec.title}**\n{spec.caption_post}', encoding='utf-8')
     history.append(spec.title)
     HISTORY_FILE.write_text(json.dumps(history, indent=2), encoding='utf-8')
-    print(f'[OK] Rendered photorealistic 3D video: {final_mp4} ({spec.title})')
+    print(f'[OK] Rendered 3D video + ambient audio: {final_mp4} ({spec.title})')
 
 
 if __name__ == '__main__':
