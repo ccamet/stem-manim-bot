@@ -1,6 +1,16 @@
 import bpy
 import math
 import os
+import time
+
+
+def _rgba(color, default_alpha=1.0):
+    vals = list(color)
+    if len(vals) >= 4:
+        return (float(vals[0]), float(vals[1]), float(vals[2]), float(vals[3]))
+    while len(vals) < 3:
+        vals.append(1.0)
+    return (float(vals[0]), float(vals[1]), float(vals[2]), float(default_alpha))
 
 
 def set_input(node, names, value):
@@ -27,49 +37,31 @@ def _configure_eevee(scene, fps, duration_sec):
 
     eevee = scene.eevee
     for attr, val in (
-        ('taa_render_samples', 24),
+        ('taa_render_samples', 8),
         ('use_bloom', True),
         ('bloom_threshold', 0.85),
         ('bloom_knee', 0.5),
-        ('bloom_radius', 6.5),
-        ('bloom_intensity', 0.09),
+        ('bloom_radius', 6.0),
+        ('bloom_intensity', 0.10),
         ('use_ssr', True),
-        ('use_ssr_refraction', True),
-        ('use_ssr_halfres', False),
-        ('ssr_quality', 0.5),
-        ('use_gtao', True),
-        ('gtao_distance', 1.2),
-        ('use_soft_shadows', True),
-        ('shadow_cube_size', '1024'),
-        ('shadow_cascade_size', '1024'),
+        ('use_ssr_refraction', False),
+        ('use_ssr_halfres', True),
+        ('ssr_quality', 0.25),
+        ('use_gtao', False),
+        ('use_soft_shadows', False),
+        ('shadow_cube_size', '512'),
+        ('shadow_cascade_size', '512'),
     ):
         try:
             setattr(eevee, attr, val)
         except Exception:
             pass
 
-    scene.render.resolution_x = 720
-    scene.render.resolution_y = 1280
-    scene.render.fps = min(int(fps), 24)
-    scene.frame_end = int(round(scene.render.fps * min(float(duration_sec), 10.0)))
-
-    # Only use compositor glare if Blender 4.2+ removed native EEVEE bloom
-    if not hasattr(eevee, 'use_bloom'):
-        scene.use_nodes = True
-        tree = scene.node_tree
-        tree.nodes.clear()
-        rl = tree.nodes.new('CompositorNodeRLayers')
-        glare = tree.nodes.new('CompositorNodeGlare')
-        glare.glare_type = 'FOG_GLOW'
-        glare.quality = 'LOW'
-        glare.threshold = 1.1
-        glare.size = 7
-        glare.mix = -0.35
-        comp = tree.nodes.new('CompositorNodeComposite')
-        tree.links.new(rl.outputs['Image'], glare.inputs['Image'])
-        tree.links.new(glare.outputs['Image'], comp.inputs['Image'])
-    else:
-        scene.use_nodes = False
+    scene.render.resolution_x = 540
+    scene.render.resolution_y = 960
+    scene.render.fps = min(int(fps), 20)
+    scene.frame_end = int(round(scene.render.fps * min(float(duration_sec), 8.0)))
+    scene.use_nodes = False
 
 
 def _configure_cycles_fallback(scene, fps, duration_sec):
@@ -108,7 +100,7 @@ def _configure_cycles_fallback(scene, fps, duration_sec):
     scene.frame_end = int(round(16 * min(float(duration_sec), 8.0)))
 
 
-def setup_studio(fps=24, duration_sec=10, style='grid_floor', floor_z=0.0, samples=24):
+def setup_studio(fps=20, duration_sec=8, style='grid_floor', floor_z=0.0, samples=8):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.frame_start = 1
@@ -120,7 +112,6 @@ def setup_studio(fps=24, duration_sec=10, style='grid_floor', floor_z=0.0, sampl
     else:
         _configure_eevee(scene, fps, duration_sec)
 
-    # Cinematic tone-mapping
     for vt in ('AgX', 'Filmic'):
         try:
             scene.view_settings.view_transform = vt
@@ -140,7 +131,6 @@ def setup_studio(fps=24, duration_sec=10, style='grid_floor', floor_z=0.0, sampl
     scene.render.ffmpeg.constant_rate_factor = 'HIGH'
     scene.render.ffmpeg.ffmpeg_preset = 'GOOD'
 
-    # World lighting
     world = bpy.data.worlds.new('StudioWorld')
     scene.world = world
     world.use_nodes = True
@@ -217,7 +207,7 @@ def setup_studio(fps=24, duration_sec=10, style='grid_floor', floor_z=0.0, sampl
         brick.inputs['Color2'].default_value = (0.008, 0.011, 0.018, 1.0)
         brick.inputs['Mortar'].default_value = (0.18, 0.36, 0.50, 1.0)
         mr = fn.new('ShaderNodeMapRange')
-        mr.inputs['To Min'].default_value = 0.12
+        mr.inputs['To Min'].default_value = 0.14
         mr.inputs['To Max'].default_value = 0.40
         mul = fn.new('ShaderNodeMath')
         mul.operation = 'MULTIPLY'
@@ -263,9 +253,7 @@ def animate_orbit_camera(target=(0.0, 0.0, 1.2), radius=9.5, height=4.2, start_d
     cam_data = bpy.data.cameras.new('MainCam')
     cam_data.lens = lens
     cam_data.clip_end = 500.0
-    cam_data.dof.use_dof = True
-    cam_data.dof.focus_object = tgt
-    cam_data.dof.aperture_fstop = fstop
+    cam_data.dof.use_dof = False
     cam = bpy.data.objects.new('MainCam', cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
@@ -287,16 +275,11 @@ def animate_orbit_camera(target=(0.0, 0.0, 1.2), radius=9.5, height=4.2, start_d
 def make_glass_material(name, color=(0.35, 0.85, 1.0), roughness=0.06, ior=1.45):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    for attr, val in (('use_screen_refraction', True), ('refraction_depth', 0.25)):
-        try:
-            setattr(mat, attr, val)
-        except Exception:
-            pass
     bsdf = mat.node_tree.nodes.get('Principled BSDF')
-    set_input(bsdf, ['Base Color'], (*color, 1.0))
+    set_input(bsdf, ['Base Color'], _rgba(color))
     set_input(bsdf, ['Roughness'], roughness)
     set_input(bsdf, ['IOR'], ior)
-    set_input(bsdf, ['Transmission Weight', 'Transmission'], 0.88)
+    set_input(bsdf, ['Transmission Weight', 'Transmission'], 0.82)
     set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.6)
     return mat
 
@@ -305,7 +288,7 @@ def make_metal_material(name, color=(0.85, 0.72, 0.35), roughness=0.20, metallic
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get('Principled BSDF')
-    set_input(bsdf, ['Base Color'], (*color, 1.0))
+    set_input(bsdf, ['Base Color'], _rgba(color))
     set_input(bsdf, ['Metallic'], metallic)
     set_input(bsdf, ['Roughness'], roughness)
     return mat
@@ -315,9 +298,10 @@ def make_emissive_material(name, color=(0.0, 0.95, 0.85), strength=8.5):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get('Principled BSDF')
-    set_input(bsdf, ['Base Color'], (*color, 1.0))
+    c = _rgba(color)
+    set_input(bsdf, ['Base Color'], c)
     set_input(bsdf, ['Roughness'], 0.25)
-    set_input(bsdf, ['Emission Color', 'Emission'], (*color, 1.0))
+    set_input(bsdf, ['Emission Color', 'Emission'], c)
     set_input(bsdf, ['Emission Strength'], strength)
     return mat
 
@@ -335,9 +319,9 @@ def make_planet_material(name, color1=(0.08, 0.28, 0.72), color2=(0.85, 0.74, 0.
     noise.inputs['Roughness'].default_value = 0.6
     cr = nodes.new('ShaderNodeValToRGB')
     cr.color_ramp.elements[0].position = 0.35
-    cr.color_ramp.elements[0].color = (*color1, 1.0)
+    cr.color_ramp.elements[0].color = _rgba(color1)
     cr.color_ramp.elements[1].position = 0.68
-    cr.color_ramp.elements[1].color = (*color2, 1.0)
+    cr.color_ramp.elements[1].color = _rgba(color2)
     bump = nodes.new('ShaderNodeBump')
     bump.inputs['Strength'].default_value = bump_strength
     lw = nodes.new('ShaderNodeLayerWeight')
@@ -357,7 +341,7 @@ def make_planet_material(name, color1=(0.08, 0.28, 0.72), color2=(0.85, 0.74, 0.
     links.new(lw.outputs['Facing'], pwr.inputs[0])
     links.new(pwr.outputs['Value'], mul.inputs[0])
     set_input(bsdf, ['Roughness'], 0.55)
-    set_input(bsdf, ['Emission Color', 'Emission'], (*rim_color, 1.0))
+    set_input(bsdf, ['Emission Color', 'Emission'], _rgba(rim_color))
     if 'Emission Strength' in bsdf.inputs:
         links.new(mul.outputs['Value'], bsdf.inputs['Emission Strength'])
     return mat
@@ -418,8 +402,14 @@ def render_output(output_mp4='output/raw_3d.mp4'):
     if os.environ.get('RENDER_MODE', 'FULL') == 'TEST':
         scene.render.image_settings.file_format = 'PNG'
         scene.render.filepath = os.path.abspath('output/test_frame.png')
-        scene.frame_set((scene.frame_start + scene.frame_end) // 2)
+        mid = (scene.frame_start + scene.frame_end) // 2
+        # Frame 1 warms up shaders; Frame 2 measures real per-frame render speed
+        scene.frame_set(mid)
         bpy.ops.render.render(write_still=True)
+        t_warm = time.monotonic()
+        scene.frame_set(min(scene.frame_end, mid + 1))
+        bpy.ops.render.render(write_still=True)
+        print(f'WARM_FRAME_SEC={time.monotonic() - t_warm:.2f}', flush=True)
     else:
         scene.render.image_settings.file_format = 'FFMPEG'
         scene.render.filepath = os.path.abspath(output_mp4)

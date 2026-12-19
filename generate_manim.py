@@ -220,7 +220,7 @@ def run_blender(scene_file: Path, mode: str, engine: str = 'EEVEE') -> subproces
         cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + cmd
 
     if mode != 'FULL':
-        return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=90)
+        return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
 
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
@@ -316,7 +316,14 @@ def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str)
             continue
 
         mean_luma = ImageStat.Stat(Image.open(test_png).convert('L')).mean[0]
-        print(f'[INFO] Test frame ({active_engine}) rendered in {elapsed:.1f}s (brightness {mean_luma:.1f}/255)', flush=True)
+        warm_sec = elapsed
+        for ln in (check.stdout or '').splitlines():
+            if 'WARM_FRAME_SEC=' in ln:
+                try:
+                    warm_sec = float(ln.split('WARM_FRAME_SEC=')[1].strip())
+                except Exception:
+                    pass
+        print(f'[INFO] Test ({active_engine}): total {elapsed:.1f}s | warm frame {warm_sec:.2f}s | brightness {mean_luma:.1f}/255', flush=True)
         if mean_luma < 5.0:
             last_error = (
                 f'Test frame rendered too dark (mean brightness {mean_luma:.1f}/255). '
@@ -325,13 +332,13 @@ def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str)
             print('[WARN] Test frame too dark/empty, auto-healing...', flush=True)
             continue
 
-        max_test_sec = 16.0 if active_engine == 'EEVEE' else 8.0
-        if elapsed > max_test_sec:
+        max_warm_sec = 6.5
+        if warm_sec > max_warm_sec:
             last_error = (
-                f'Single frame took {elapsed:.1f}s (budget <= {max_test_sec:.0f}s). Keep total vertices under 25k, '
-                'avoid subdivision modifiers > 2, avoid volumetric shaders, and keep curve point counts <= 300.'
+                f'Warm frame took {warm_sec:.1f}s (budget <= {max_warm_sec:.1f}s). Keep total vertices under 20k, '
+                'avoid subdivision modifiers > 1, avoid volumetric shaders, and keep curve point counts <= 250.'
             )
-            print(f'[WARN] Scene too heavy ({elapsed:.1f}s/frame), simplifying...', flush=True)
+            print(f'[WARN] Scene too heavy ({warm_sec:.1f}s/warm frame), simplifying...', flush=True)
             continue
 
         print(f'[OK] Sanity & speed check passed! Starting full {active_engine} 3D render: {spec.title}', flush=True)
@@ -367,10 +374,10 @@ def main():
         '      setup_studio, animate_orbit_camera, make_glass_material, make_metal_material,\n'
         '      make_emissive_material, make_planet_material, make_glowing_curve, make_3d_surface, render_output\n'
         '  )\n'
-        '1. Start with setup_studio(fps=24, duration_sec=10, style="grid_floor" or "deep_space", floor_z=0.0, samples=24).\n'
+        '1. Start with setup_studio(fps=20, duration_sec=8, style="grid_floor" or "deep_space", floor_z=0.0, samples=8).\n'
         '2. Keep geometry clean and CPU-fast (<35,000 total vertices, NO volumetric shaders, NO subsurf > 2, <= 350 points per curve) with striking color contrast (cyan, gold, magenta, glass, brushed metal).\n'
         '3. Center the hero sculpture around (0, 0, 1.8) for grid_floor (or (0, 0, 0) for deep_space), ~3 to 5 units wide, leaving clean space top & bottom.\n'
-        '4. Animate smooth continuous motion across frames 1..240 so the visual payoff peaks around frames 130..215.\n'
+        '4. Animate smooth continuous motion across frames 1..160 so the visual payoff peaks around frames 95..145.\n'
         '5. Call animate_orbit_camera(target=..., radius=..., height=..., start_deg=-35, end_deg=48, lens=44, fstop=2.8).\n'
         '6. Do NOT add 3D text objects inside Blender (FFmpeg burns crisp titles on top).\n'
         '7. End the script by calling render_output("output/raw_3d.mp4").\n'
