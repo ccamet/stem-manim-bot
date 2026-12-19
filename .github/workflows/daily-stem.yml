@@ -1,8 +1,8 @@
-﻿name: Daily STEM Manim Bot
+name: Daily STEM Manim Bot
 
 on:
   schedule:
-    - cron: "0 17 * * *" # 12:00 PM EST daily
+    - cron: "0 17 * * *"
   workflow_dispatch:
 
 permissions:
