@@ -2,7 +2,7 @@ name: Daily STEM Manim Bot
 
 on:
   schedule:
-    - cron: "0 17 * * 1,3,5" # Mon / Wed / Fri at 12:00 PM EST (quality over quantity)
+    - cron: "0 17 * * 1,3,5"
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   render-stem:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +31,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
-        run: python generate_manim.py
+        run: python -u generate_manim.py
 
       - name: Deliver to Discord
         env:

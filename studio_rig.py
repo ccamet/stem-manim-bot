@@ -1,7 +1,6 @@
 import bpy
 import math
 import os
-from mathutils import Vector
 
 
 def set_input(node, names, value):
@@ -18,29 +17,52 @@ def _point_at(obj, target_empty):
     c.up_axis = 'UP_Y'
 
 
-def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, samples=28):
+def setup_studio(fps=20, duration_sec=8, style='grid_floor', floor_z=0.0, samples=16):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
 
-    # Cycles CPU + Denoising
+    # Enforce fast cloud-CPU ceiling even if generated script asks for more
+    fps = min(int(fps), 20)
+    duration_sec = min(float(duration_sec), 8.0)
+    samples = min(int(samples), 16)
+
+    # Cycles CPU tuned for 4-vCPU headless runners (~5-8 min total)
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
     scene.cycles.samples = samples
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.05
-    scene.cycles.max_bounces = 4
-    scene.cycles.diffuse_bounces = 2
+    scene.cycles.adaptive_threshold = 0.08
+    scene.cycles.max_bounces = 3
+    scene.cycles.diffuse_bounces = 1
     scene.cycles.glossy_bounces = 2
-    scene.cycles.transmission_bounces = 4
-    scene.cycles.transparent_max_bounces = 4
-    scene.cycles.sample_clamp_indirect = 8.0
+    scene.cycles.transmission_bounces = 2
+    scene.cycles.transparent_max_bounces = 2
+    scene.cycles.volume_bounces = 0
+    scene.cycles.sample_clamp_indirect = 5.0
+    for attr, val in (
+        ('time_limit', 1.5),
+        ('caustics_reflective', False),
+        ('caustics_refractive', False),
+        ('use_light_tree', True),
+        ('denoising_input_passes', 'RGB_ALBEDO_NORMAL'),
+    ):
+        try:
+            setattr(scene.cycles, attr, val)
+        except Exception:
+            pass
+
+    try:
+        scene.render.use_persistent_data = True
+    except Exception:
+        pass
+
     try:
         scene.cycles.use_denoising = True
         scene.cycles.denoiser = 'OPENIMAGEDENOISE'
     except Exception:
         scene.cycles.use_denoising = False
 
-    # Cinematic color management
+    # Cinematic tone-mapping
     for vt in ('AgX', 'Filmic'):
         try:
             scene.view_settings.view_transform = vt
@@ -54,27 +76,27 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
         except Exception:
             pass
 
-    # Vertical 9:16 render (upscaled cleanly to 1080x1920 in FFmpeg)
-    scene.render.resolution_x = 720
-    scene.render.resolution_y = 1280
+    # 540x960 base render (cleanly Lanczos-upscaled to 1080x1920 in FFmpeg)
+    scene.render.resolution_x = 540
+    scene.render.resolution_y = 960
     scene.render.resolution_percentage = 100
     scene.render.fps = fps
     scene.frame_start = 1
-    scene.frame_end = int(fps * duration_sec)
+    scene.frame_end = int(round(fps * duration_sec))
     scene.render.image_settings.file_format = 'FFMPEG'
     scene.render.ffmpeg.format = 'MPEG4'
     scene.render.ffmpeg.codec = 'H264'
     scene.render.ffmpeg.constant_rate_factor = 'HIGH'
     scene.render.ffmpeg.ffmpeg_preset = 'GOOD'
 
-    # Compositor optical bloom
+    # Compositor optical bloom (MEDIUM quality is 2x faster on CPU)
     scene.use_nodes = True
     tree = scene.node_tree
     tree.nodes.clear()
     rl = tree.nodes.new('CompositorNodeRLayers')
     glare = tree.nodes.new('CompositorNodeGlare')
     glare.glare_type = 'FOG_GLOW'
-    glare.quality = 'HIGH'
+    glare.quality = 'MEDIUM'
     glare.threshold = 1.15
     glare.size = 7
     glare.mix = -0.35
@@ -94,7 +116,7 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
     if style == 'deep_space':
         tc = wn.new('ShaderNodeTexCoord')
         vor = wn.new('ShaderNodeTexVoronoi')
-        vor.inputs['Scale'].default_value = 190.0
+        vor.inputs['Scale'].default_value = 180.0
         cr = wn.new('ShaderNodeValToRGB')
         cr.color_ramp.elements[0].position = 0.0
         cr.color_ramp.elements[0].color = (1.0, 1.0, 1.0, 1.0)
@@ -113,7 +135,6 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
         wl.new(bg_void.outputs['Background'], add_sh.inputs[1])
         wl.new(add_sh.outputs['Shader'], wout.inputs['Surface'])
 
-        # Dramatic space sunlight + soft blue fill
         sun_data = bpy.data.lights.new('SpaceSun', type='SUN')
         sun_data.energy = 5.5
         sun_data.angle = 0.025
@@ -136,11 +157,10 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
     else:
         bg = wn.new('ShaderNodeBackground')
         bg.inputs['Color'].default_value = (0.002, 0.003, 0.006, 1.0)
-        bg.inputs['Strength'].default_value = 0.12
+        bg.inputs['Strength'].default_value = 0.14
         wl.new(bg.outputs['Background'], wout.inputs['Surface'])
 
-        # Dark reflective obsidian grid floor
-        bpy.ops.mesh.primitive_plane_add(size=90.0, location=(0.0, 0.0, floor_z))
+        bpy.ops.mesh.primitive_plane_add(size=60.0, location=(0.0, 0.0, floor_z))
         floor = bpy.context.active_object
         floor.name = 'ReflectiveGridFloor'
         fmat = bpy.data.materials.new('ObsidianGrid')
@@ -161,7 +181,7 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
         brick.inputs['Color2'].default_value = (0.006, 0.008, 0.012, 1.0)
         brick.inputs['Mortar'].default_value = (0.16, 0.30, 0.40, 1.0)
         mr = fn.new('ShaderNodeMapRange')
-        mr.inputs['To Min'].default_value = 0.10
+        mr.inputs['To Min'].default_value = 0.12
         mr.inputs['To Max'].default_value = 0.42
         mul = fn.new('ShaderNodeMath')
         mul.operation = 'MULTIPLY'
@@ -177,7 +197,6 @@ def setup_studio(fps=24, duration_sec=14, style='grid_floor', floor_z=0.0, sampl
             fl.new(mul.outputs['Value'], bsdf.inputs['Emission Strength'])
         floor.data.materials.append(fmat)
 
-        # 3-point studio lighting
         aim = bpy.data.objects.new('StudioAim', None)
         scene.collection.objects.link(aim)
         aim.location = (0.0, 0.0, floor_z + 1.6)
@@ -217,7 +236,7 @@ def animate_orbit_camera(target=(0.0, 0.0, 1.2), radius=9.5, height=4.2, start_d
     _point_at(cam, tgt)
 
     f_start, f_end = scene.frame_start, scene.frame_end
-    steps = 16
+    steps = 12
     for i in range(steps + 1):
         t = i / steps
         frame = int(round(f_start + t * (f_end - f_start)))
@@ -229,15 +248,15 @@ def animate_orbit_camera(target=(0.0, 0.0, 1.2), radius=9.5, height=4.2, start_d
     return cam, tgt
 
 
-def make_glass_material(name, color=(0.35, 0.85, 1.0), roughness=0.04, ior=1.48):
+def make_glass_material(name, color=(0.35, 0.85, 1.0), roughness=0.05, ior=1.45):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get('Principled BSDF')
     set_input(bsdf, ['Base Color'], (*color, 1.0))
     set_input(bsdf, ['Roughness'], roughness)
     set_input(bsdf, ['IOR'], ior)
-    set_input(bsdf, ['Transmission Weight', 'Transmission'], 0.94)
-    set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.6)
+    set_input(bsdf, ['Transmission Weight', 'Transmission'], 0.88)
+    set_input(bsdf, ['Coat Weight', 'Clearcoat'], 0.5)
     return mat
 
 
@@ -271,7 +290,7 @@ def make_planet_material(name, color1=(0.08, 0.28, 0.72), color2=(0.85, 0.74, 0.
     tc = nodes.new('ShaderNodeTexCoord')
     noise = nodes.new('ShaderNodeTexNoise')
     noise.inputs['Scale'].default_value = noise_scale
-    noise.inputs['Detail'].default_value = 8.0
+    noise.inputs['Detail'].default_value = 6.0
     noise.inputs['Roughness'].default_value = 0.6
     cr = nodes.new('ShaderNodeValToRGB')
     cr.color_ramp.elements[0].position = 0.35
@@ -308,8 +327,8 @@ def make_glowing_curve(name, points, color=(0.0, 0.95, 0.85), radius=0.035, stre
     cd = bpy.data.curves.new(name=name, type='CURVE')
     cd.dimensions = '3D'
     cd.bevel_depth = radius
-    cd.bevel_resolution = 6
-    cd.resolution_u = 8
+    cd.bevel_resolution = 4
+    cd.resolution_u = 6
     sp = cd.splines.new('POLY')
     sp.points.add(len(points) - 1)
     for i, pt in enumerate(points):
@@ -318,7 +337,7 @@ def make_glowing_curve(name, points, color=(0.0, 0.95, 0.85), radius=0.035, stre
     scene.collection.objects.link(obj)
     obj.data.materials.append(make_emissive_material(f'{name}_Mat', color=color, strength=strength))
     if animate_draw:
-        ef = end_frame if end_frame is not None else int(scene.frame_end * 0.82)
+        ef = end_frame if end_frame is not None else int(scene.frame_end * 0.85)
         cd.bevel_factor_start = 0.0
         cd.bevel_factor_end = 0.0
         cd.keyframe_insert(data_path='bevel_factor_end', frame=start_frame)
@@ -327,7 +346,7 @@ def make_glowing_curve(name, points, color=(0.0, 0.95, 0.85), radius=0.035, stre
     return obj
 
 
-def make_3d_surface(name, func_uv, u_range=(-3.0, 3.0), v_range=(-3.0, 3.0), steps=56, material=None):
+def make_3d_surface(name, func_uv, u_range=(-3.0, 3.0), v_range=(-3.0, 3.0), steps=44, material=None):
     verts, faces = [], []
     u0, u1 = u_range
     v0, v1 = v_range
@@ -356,8 +375,8 @@ def render_output(output_mp4='output/raw_3d.mp4'):
     scene = bpy.context.scene
     os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
     if os.environ.get('RENDER_MODE', 'FULL') == 'TEST':
-        scene.cycles.samples = 8
-        scene.render.resolution_percentage = 50
+        scene.cycles.samples = 10
+        scene.render.resolution_percentage = 100
         scene.render.image_settings.file_format = 'PNG'
         scene.render.filepath = os.path.abspath('output/test_frame.png')
         scene.frame_set((scene.frame_start + scene.frame_end) // 2)
