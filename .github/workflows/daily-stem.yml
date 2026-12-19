@@ -11,7 +11,7 @@ permissions:
 jobs:
   render-stem:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -19,15 +19,15 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Blender 3D & FFmpeg
+      - name: Install Blender 3D, Headless OpenGL & FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg fonts-dejavu-core
+          sudo apt-get install -y blender ffmpeg fonts-dejavu-core xvfb libgl1-mesa-dri libegl1
 
       - name: Install Python deps
         run: pip install -r requirements.txt
 
-      - name: Generate & Render 3D Cycles Video
+      - name: Generate & Render 3D EEVEE Video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}

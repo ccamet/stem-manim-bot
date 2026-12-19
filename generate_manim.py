@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import shutil
 import subprocess
 import textwrap
 import time
@@ -205,35 +206,65 @@ def pick_topic_prompt(history: list[str]) -> str:
     )
 
 
-def run_blender(scene_file: Path, mode: str) -> subprocess.CompletedProcess:
+def run_blender(scene_file: Path, mode: str, engine: str = 'EEVEE') -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env['RENDER_MODE'] = mode
+    env['RENDER_ENGINE'] = engine
     env['PYTHONPATH'] = str(Path.cwd())
-    cmd = ['blender', '--background', '--python-exit-code', '1', '--python', str(scene_file)]
-    if mode != 'FULL':
-        return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
 
+    cmd = ['blender', '--background', '--python-exit-code', '1', '--python', str(scene_file)]
+    if engine == 'EEVEE' and shutil.which('xvfb-run'):
+        env['LIBGL_ALWAYS_SOFTWARE'] = '1'
+        env['GALLIUM_DRIVER'] = 'llvmpipe'
+        env['MESA_GL_VERSION_OVERRIDE'] = '4.5'
+        cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + cmd
+
+    if mode != 'FULL':
+        return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=90)
+
+    t0 = time.monotonic()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
     tail = []
-    last_fra = ''
+    last_fra = -1
     for line in proc.stdout:
         tail.append(line)
         if len(tail) > 80:
             tail.pop(0)
-        if 'Fra:' in line and ('Rendering' in line or 'Finished' in line or 'Compositing' in line or 'Append frame' in line):
-            tag = line.split('|')[0].strip()
-            if tag != last_fra:
-                last_fra = tag
-                print(f'  [BLENDER] {tag}', flush=True)
+        if 'Fra:' in line:
+            try:
+                fra_num = int(line.split('Fra:')[1].split()[0])
+            except Exception:
+                fra_num = -1
+            if fra_num > last_fra and (fra_num == 1 or fra_num % 10 == 0):
+                last_fra = fra_num
+                elapsed = int(time.monotonic() - t0)
+                print(f'  [{engine}] Fra:{fra_num} ({elapsed // 60}m {elapsed % 60:02d}s)', flush=True)
     proc.wait()
     out = ''.join(tail)
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=out)
+
+
+def _probe_duration(mp4_path: Path, default_sec: float = 10.0) -> float:
+    try:
+        res = subprocess.run(
+            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', str(mp4_path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        val = float((res.stdout or '').strip())
+        if 2.0 <= val <= 30.0:
+            return val
+    except Exception:
+        pass
+    return default_sec
 
 
 def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str) -> BlenderSpec:
     last_error = ''
     scene_file = Path('scene_gen.py')
     test_png = OUT_DIR / 'test_frame.png'
+    active_engine = 'EEVEE'
 
     for attempt in range(1, 4):
         prompt = user_prompt
@@ -259,15 +290,25 @@ def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str)
         if test_png.exists():
             test_png.unlink()
 
-        print(f'[Attempt {attempt}/3] 1-frame sanity + speed test: {spec.title}', flush=True)
+        print(f'[Attempt {attempt}/3] 1-frame sanity + speed test ({active_engine}): {spec.title}', flush=True)
         t0 = time.monotonic()
         try:
-            check = run_blender(scene_file, mode='TEST')
+            check = run_blender(scene_file, mode='TEST', engine=active_engine)
         except subprocess.TimeoutExpired:
-            last_error = 'Single test frame timed out (>120s). Simplify geometry (under 35k vertices, no volumetrics/subsurf > 2).'
+            last_error = 'Single test frame timed out (>90s). Simplify geometry (<30k vertices, no volumetrics).'
             print(f'[WARN] Attempt {attempt} test frame timed out, simplifying...', flush=True)
             continue
         elapsed = time.monotonic() - t0
+
+        # If headless EEVEE GL fails at OS level, immediately retry same script with fast Cycles fallback
+        if (check.returncode != 0 or not test_png.exists()) and active_engine == 'EEVEE':
+            err_blob = (check.stderr or check.stdout or '').lower()
+            if any(k in err_blob for k in ('display', 'opengl', 'egl', 'glx', 'gpu', 'segmentation', 'core dumped', 'xvfb')):
+                print('[WARN] Headless EEVEE OpenGL unavailable on runner; switching to ultra-fast Cycles fallback...', flush=True)
+                active_engine = 'CYCLES'
+                t0 = time.monotonic()
+                check = run_blender(scene_file, mode='TEST', engine='CYCLES')
+                elapsed = time.monotonic() - t0
 
         if check.returncode != 0 or not test_png.exists():
             last_error = (check.stderr or check.stdout)[-1800:]
@@ -275,7 +316,7 @@ def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str)
             continue
 
         mean_luma = ImageStat.Stat(Image.open(test_png).convert('L')).mean[0]
-        print(f'[INFO] Test frame rendered in {elapsed:.1f}s (brightness {mean_luma:.1f}/255)', flush=True)
+        print(f'[INFO] Test frame ({active_engine}) rendered in {elapsed:.1f}s (brightness {mean_luma:.1f}/255)', flush=True)
         if mean_luma < 5.0:
             last_error = (
                 f'Test frame rendered too dark (mean brightness {mean_luma:.1f}/255). '
@@ -283,18 +324,20 @@ def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str)
             )
             print('[WARN] Test frame too dark/empty, auto-healing...', flush=True)
             continue
-        if elapsed > 25.0:
+
+        max_test_sec = 16.0 if active_engine == 'EEVEE' else 8.0
+        if elapsed > max_test_sec:
             last_error = (
-                f'Single frame took {elapsed:.1f}s (too heavy for CPU). Keep total vertices lean (<35k), '
-                'avoid subdivision modifiers > 2, avoid volumetric shaders, and keep curve point counts <= 350.'
+                f'Single frame took {elapsed:.1f}s (budget <= {max_test_sec:.0f}s). Keep total vertices under 25k, '
+                'avoid subdivision modifiers > 2, avoid volumetric shaders, and keep curve point counts <= 300.'
             )
             print(f'[WARN] Scene too heavy ({elapsed:.1f}s/frame), simplifying...', flush=True)
             continue
 
-        print(f'[OK] Sanity & speed check passed! Starting full 160-frame Cycles 3D render: {spec.title}', flush=True)
+        print(f'[OK] Sanity & speed check passed! Starting full {active_engine} 3D render: {spec.title}', flush=True)
         for old in OUT_DIR.glob('raw_3d*.mp4'):
             old.unlink()
-        full = run_blender(scene_file, mode='FULL')
+        full = run_blender(scene_file, mode='FULL', engine=active_engine)
         if full.returncode == 0 and list(OUT_DIR.glob('raw_3d*.mp4')):
             return spec
 
@@ -324,10 +367,10 @@ def main():
         '      setup_studio, animate_orbit_camera, make_glass_material, make_metal_material,\n'
         '      make_emissive_material, make_planet_material, make_glowing_curve, make_3d_surface, render_output\n'
         '  )\n'
-        '1. Start with setup_studio(fps=20, duration_sec=8, style="grid_floor" or "deep_space", floor_z=0.0, samples=16).\n'
+        '1. Start with setup_studio(fps=24, duration_sec=10, style="grid_floor" or "deep_space", floor_z=0.0, samples=24).\n'
         '2. Keep geometry clean and CPU-fast (<35,000 total vertices, NO volumetric shaders, NO subsurf > 2, <= 350 points per curve) with striking color contrast (cyan, gold, magenta, glass, brushed metal).\n'
         '3. Center the hero sculpture around (0, 0, 1.8) for grid_floor (or (0, 0, 0) for deep_space), ~3 to 5 units wide, leaving clean space top & bottom.\n'
-        '4. Animate smooth continuous motion across frames 1..160 so the visual payoff peaks around frames 95..145.\n'
+        '4. Animate smooth continuous motion across frames 1..240 so the visual payoff peaks around frames 130..215.\n'
         '5. Call animate_orbit_camera(target=..., radius=..., height=..., start_deg=-35, end_deg=48, lens=44, fstop=2.8).\n'
         '6. Do NOT add 3D text objects inside Blender (FFmpeg burns crisp titles on top).\n'
         '7. End the script by calling render_output("output/raw_3d.mp4").\n'
@@ -344,6 +387,9 @@ def main():
     )
 
     raw_mp4 = sorted(OUT_DIR.glob('raw_3d*.mp4'), key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    actual_dur = _probe_duration(raw_mp4, default_sec=10.0)
+    fade_v = max(1.0, round(actual_dur - 0.45, 2))
+    fade_a = max(1.0, round(actual_dur - 1.10, 2))
     bgm_wav = OUT_DIR / 'bgm.wav'
     final_mp4 = OUT_DIR / 'stem_episode.mp4'
 
@@ -362,7 +408,7 @@ def main():
     vf = (
         'scale=1080:1920:flags=lanczos,'
         'unsharp=5:5:0.5:5:5:0.0,'
-        'fade=t=in:st=0:d=0.25,fade=t=out:st=7.55:d=0.45,'
+        f'fade=t=in:st=0:d=0.25,fade=t=out:st={fade_v}:d=0.45,'
         f"drawtext=textfile='{title_file.as_posix()}'{font_opt}:fontcolor=white@0.97:fontsize=54:"
         'line_spacing=12:x=(w-text_w)/2:y=152:shadowcolor=black@0.90:shadowx=0:shadowy=5,'
         f"drawtext=textfile='{lure_file.as_posix()}'{font_opt}:fontcolor=0x38BDF8@0.96:fontsize=28:"
@@ -373,8 +419,8 @@ def main():
 
     if generate_soundtrack is not None:
         print(f'[AUDIO] Synthesizing fitted soundtrack ({spec.sound_mood})...', flush=True)
-        generate_soundtrack(str(bgm_wav), duration_sec=8.0, mood=spec.sound_mood)
-        af = 'lowpass=f=3200,aecho=0.8:0.85:85|170:0.32|0.22,afade=t=in:st=0:d=0.45,afade=t=out:st=6.9:d=1.1,volume=0.88'
+        generate_soundtrack(str(bgm_wav), duration_sec=actual_dur, mood=spec.sound_mood)
+        af = f'lowpass=f=3200,aecho=0.8:0.85:85|170:0.32|0.22,afade=t=in:st=0:d=0.45,afade=t=out:st={fade_a}:d=1.1,volume=0.88'
         cmd = [
             'ffmpeg', '-y', '-i', str(raw_mp4), '-i', str(bgm_wav),
             '-vf', vf, '-af', af,
