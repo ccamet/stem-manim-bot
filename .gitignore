@@ -1,0 +1,6 @@
+﻿output/
+media/
+scene_gen.py
+.env
+venv/
+__pycache__/
