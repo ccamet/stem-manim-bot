@@ -132,45 +132,29 @@ def build(params=None):
     _cam_path(c6, t6, T(58.0), T(64.0), wide_c, (3.9, -11.2, 7.6), wide_t, wide_t, 32, 30)
     set_shots([(T(0), c1), (T(5.2), c2), (T(13.5), c3), (T(31.5), c4), (T(38.2), c5), (T(58.0), c6)])
 
-    # ---- the lesson (video seconds)
+    # ---- the lesson (video seconds): minimal overlay, the pendulums do the explaining
     beats = [
-        {"t0": 0.4, "t1": 5.0, "style": "caption", "text": f"{n} pendulums, released at the exact same moment."},
-        {"t0": 5.3, "t1": 9.4, "style": "caption", "text": "Each one is a little shorter than the one before it."},
-        {"t0": 9.6, "t1": 13.3, "style": "caption", "text": "And shorter pendulums swing faster."},
-        {"t0": 9.6, "t1": 13.3, "style": "equation"},
-        {"t0": 14.5, "t1": 17.2, "style": "badge", "text": "4 GROUPS", "sub": "1/4 of the way: they move in 4 groups"},
-        {"t0": 17.4, "t1": 19.5, "style": "caption",
-         "text": f"In 60 s the longest swings {k0} times. Each next one swings 1 more."},
-        {"t0": 19.6, "t1": 22.3, "style": "badge", "text": "3 GROUPS", "sub": "1/3 of the way"},
-        {"t0": 22.5, "t1": 29.4, "style": "caption",
-         "text": "Each one gains a little on its neighbor, so they slide out of step into waves and snakes."},
-        {"t0": 29.6, "t1": 32.6, "style": "badge", "text": "2 ROWS", "sub": "Halfway: every other ball is opposite"},
-        {"t0": 32.8, "t1": 39.4, "style": "caption",
-         "text": "Looks random now. It isn't: every swing is still perfectly timed."},
-        {"t0": 39.6, "t1": 42.3, "style": "badge", "text": "3 GROUPS", "sub": "2/3 of the way"},
-        {"t0": 42.5, "t1": 44.6, "style": "caption", "text": "The patterns come back in reverse..."},
-        {"t0": 44.6, "t1": 47.3, "style": "badge", "text": "4 GROUPS", "sub": "3/4 of the way"},
-        {"t0": 47.5, "t1": 57.8, "style": "caption",
-         "text": f"At 60 s each pendulum has finished a whole number of swings: {k0}, {k0 + 1}, {k0 + 2} ... "
-                 f"{k0 + n - 1}."},
-        {"t0": 59.4, "t1": 62.4, "style": "badge", "text": "ALL LINED UP", "sub": "...and the dance starts again",
-         "color": "#86EFAC"},
-        {"t0": 62.0, "t1": 64.0, "style": "caption", "text": "One extra swing each. That's the whole trick."},
+        {"t0": 5.3, "t1": 9.4, "style": "kicker", "text": "EACH ONE A LITTLE SHORTER", "y": 1500},
+        {"t0": 9.6, "t1": 13.3, "style": "kicker", "text": "SHORTER = FASTER", "y": 1500},
+        {"t0": 14.5, "t1": 17.2, "style": "badge", "text": "4 GROUPS", "y": 1480},
+        {"t0": 17.4, "t1": 19.4, "style": "kicker", "text": f"{k0} SWINGS... {k0 + 1}... {k0 + 2}...", "y": 1500},
+        {"t0": 19.6, "t1": 22.3, "style": "badge", "text": "3 GROUPS", "y": 1480},
+        {"t0": 29.6, "t1": 32.6, "style": "badge", "text": "2 ROWS", "y": 1480},
+        {"t0": 33.0, "t1": 38.6, "style": "kicker", "text": "LOOKS RANDOM. IT ISN'T.", "y": 1500},
+        {"t0": 39.6, "t1": 42.3, "style": "badge", "text": "3 GROUPS", "y": 1480},
+        {"t0": 44.6, "t1": 47.3, "style": "badge", "text": "4 GROUPS", "y": 1480},
+        {"t0": 49.0, "t1": 57.8, "style": "kicker", "text": "ONE EXTRA SWING EACH", "y": 1500},
+        {"t0": 59.4, "t1": 64.0, "style": "end", "text": "ALL LINED UP", "sub": "...and the dance starts again",
+         "y": 1450, "color": "#86EFAC"},
     ]
     labels = []
     # lengths, side view
-    for i in (0, n // 2, n - 1):
+    for i in (0, n - 1):
         labels.append({"obj": balls[i], "t0": 5.6, "t1": 13.3, "kind": "text", "text": f"{real_cm[i]:.0f} cm",
                        "dy": 56, "color": "#FDE047"})
-    # live swing counters, top-down view
-    for i in range(n):
-        labels.append({"obj": balls[i], "t0": 17.4, "t1": 29.4, "kind": "counter", "rate": (k0 + i) / cycle,
-                       "dx": 0, "dy": -40})
-    for i in range(n):
-        labels.append({"obj": balls[i], "t0": 47.5, "t1": 61.0, "kind": "counter", "rate": (k0 + i) / cycle,
-                       "dx": 0, "dy": -40, "color": "#86EFAC"})
-    timeline = {"t0": 13.6, "t1": 61.5, "length": cycle,
-                "ticks": [[15, "1/4"], [20, "1/3"], [30, "1/2"], [40, "2/3"], [45, "3/4"], [60, "60 s"]]}
+    clock = [round(min(cycle, f / fps), 1) for f in range(frames)]
+    readouts = [{"t0": 13.6, "t1": 61.5, "values": clock, "fmt": "{:.1f} / %g s" % cycle, "y": 330,
+                 "size": 104, "color": "#FFFFFF"}]
     return {
         "frames": frames,
         "fps": fps,
@@ -179,7 +163,8 @@ def build(params=None):
                    f"groups at 1/4, 1/3 and 1/2 of the cycle and line up again at 60 s.",
         "beats": beats,
         "labels": labels,
-        "timeline": timeline,
+        "readouts": readouts,
+        "minimal": True,
         "track": balls,
         "intro_end": 3.6,
     }
