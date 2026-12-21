@@ -14,11 +14,13 @@ A scene's build() returns these in its info dict (all times in seconds):
 """
 import json
 import math
+import os
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
 W, H = 1080, 1920
+HANDLE = os.environ.get("WATERMARK_TEXT") or "@visual..universe"  # channel handle (Caleb, Dec 21 2026)
 TOP_SAFE, BOTTOM_SAFE = 275, 265
 FONT_DIRS = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter"]
 _FONT_CACHE = {}
@@ -168,6 +170,11 @@ class Composer:
         self.graph = self.info.get("graph")
         self.labels = self.info.get("labels", [])
         self.minimal = bool(self.info.get("minimal"))
+        self.handle = None
+        if HANDLE.strip():
+            hf = font("semi", 30)
+            self.handle = with_alpha(self._shadowed(text_block([HANDLE.strip()], hf, bg=None, pad=(10, 4),
+                                                               fill=(255, 255, 255, 255)), blur=6), 0.6)
         self.readouts = []
         for r in self.info.get("readouts", []):
             lab = None
@@ -361,6 +368,8 @@ class Composer:
             self._draw_labels(layer, t, fidx)
         if self.readouts:
             self._draw_readouts(layer, t, fidx)
+        if self.handle is not None:
+            layer.alpha_composite(self.handle, ((W - self.handle.width) // 2, H - BOTTOM_SAFE - 20 - self.handle.height))
 
         for b, style, im in self.beats:
             a = fade(t, b["t0"], b["t1"], 0.28, 0.28)
