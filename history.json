@@ -1,3 +1,15 @@
 [
-  "Earth\u2013Venus 8:13 Resonance"
+  {
+    "title": "Earth\u2013Venus 8:13 Resonance",
+    "scene": null
+  },
+  {
+    "date": "2026-12-21",
+    "scene": "pendulum_wave",
+    "params": {
+      "count": 12,
+      "palette": "sunset"
+    },
+    "title": "Why Pendulums Drift Into Dancing Waves"
+  }
 ]
