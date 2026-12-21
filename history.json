@@ -11,5 +11,14 @@
       "palette": "sunset"
     },
     "title": "Why Pendulums Drift Into Dancing Waves"
+  },
+  {
+    "date": "2026-12-21",
+    "scene": "lorenz_chaos",
+    "params": {
+      "palette": "lime_violet",
+      "orbit": "right"
+    },
+    "title": "How a 0.001 Gap Changes Everything"
   }
 ]
