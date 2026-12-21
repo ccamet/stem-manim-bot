@@ -14,7 +14,7 @@ import requests
 
 LIMIT = 9_500_000  # bytes; stay under Discord's 10 MB webhook limit
 webhook = os.environ["DISCORD_WEBHOOK_URL"]
-out = Path(os.environ.get("STEM_OUTPUT", "output"))
+out = Path(os.environ.get("STEM_OUTPUT", "output")).resolve()
 mp4 = out / "stem_episode.mp4"
 caption = (out / "caption.txt").read_text(encoding="utf-8").strip() if (out / "caption.txt").exists() else ""
 title = (out / "title.txt").read_text(encoding="utf-8").strip() if (out / "title.txt").exists() else "New STEM video"
