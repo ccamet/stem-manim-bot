@@ -2,7 +2,7 @@
 
 Voiceless, high-quality 3D STEM shorts (science, math, space, physics) for all ages: 9:16, 1080x1920. The repo
 name says "manim", but it renders with **Blender 4.5 LTS + Cycles**. Quality matters more than volume; videos are
-posted about 3 times a week (Tue/Thu/Sat).
+posted Tue/Thu/Sat when the repo is public, Saturdays only while it is private.
 
 ## Standing rules
 - Runtime LLM is Gemini (`GEMINI_API_KEY`). Don't switch providers unless the owner asks.
@@ -36,10 +36,10 @@ posted about 3 times a week (Tue/Thu/Sat).
     compiled, built and test-rendered in a subprocess, errors are fed back up to 3 times, and it falls back to
     the library.
 - `.github/workflows/daily-stem.yml`: plan job → 12 parallel render jobs → finish job (Discord + history
-  commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC. Manual inputs: scene, parts.
+  commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC; the Tue/Thu runs skip themselves while the repo is private. Manual inputs: scene, parts.
 - Render settings for 2-core runners: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
-  That is about 50 s per 1080x1920 frame (12 s at 24 fps = 288 frames ≈ 280 runner-minutes). The repo is public (since Dec 20, 2026),
-  so Actions minutes are free and runners have 4 cores. Never commit keys: everything secret stays in GitHub
+  That is about 50 s per 1080x1920 frame (12 s at 24 fps = 288 frames ≈ 280 runner-minutes). Public repos get free Actions minutes and
+  4-core runners; the owner chose to make it public (they flip it in GitHub settings; Claude can't). Never commit keys: everything secret stays in GitHub
   secrets.
 - Local test: `RENDER_QUALITY=preview python generate_manim.py all --scene pendulum_wave --seconds 2`.
 
