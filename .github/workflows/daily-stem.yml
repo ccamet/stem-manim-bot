@@ -135,9 +135,10 @@ jobs:
             output/stem_episode.mp4
             output/caption.txt
           retention-days: 14
-      - name: Send to Discord
+      - name: Send to Discord (preview + full-quality release link)
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
         run: python send_discord.py
       - name: Save history so scenes rotate
         run: |

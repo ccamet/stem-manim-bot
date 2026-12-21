@@ -1,0 +1,50 @@
+name: Resend STEM video
+
+# Re-deliver a finished video from an earlier run (no re-render): Actions → Resend STEM video → run ID.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the STEM 3D Video run"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  resend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: video
+          path: output
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: output
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Recover the title
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          out = pathlib.Path("output")
+          plan = json.loads((out / "plan.json").read_text())
+          if not (out / "title.txt").exists():
+              (out / "title.txt").write_text(plan["text"]["title"])
+          PY
+      - name: Send to Discord (preview + full-quality release link)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.inputs.run_id }}
+        run: python send_discord.py
