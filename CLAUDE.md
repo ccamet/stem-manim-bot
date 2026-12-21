@@ -1,0 +1,54 @@
+# stem-manim-bot: notes for Claude
+
+Voiceless, high-quality 3D STEM shorts (science, math, space, physics) for all ages: 9:16, 1080x1920. The repo
+name says "manim", but it renders with **Blender 4.5 LTS + Cycles**. Quality matters more than volume; videos are
+posted about once a week.
+
+## Standing rules
+- Runtime LLM is Gemini (`GEMINI_API_KEY`). Don't switch providers unless Caleb asks.
+- Secrets in GitHub: GEMINI_API_KEY, DISCORD_WEBHOOK_URL, optional WATERMARK_TEXT. Never ask for keys in chat.
+- On-screen text stays below 275 px from the top (Dynamic Island) and above 265 px from the bottom (TikTok UI).
+- Must run reliably on GPU-less GitHub runners. Test before pushing: `python -m py_compile`, a preview
+  render, and look at the frames.
+- Discord: video, then the caption as its own message.
+
+## How it works
+- Blender comes from PyPI (`pip install bpy==4.5.18`, Python 3.11). No Blender binary, xvfb or OpenGL needed,
+  and it includes the OpenImageDenoise denoiser. Don't go back to Ubuntu's `apt install blender`: that 4.0
+  build has no denoiser, and its video output silently switches to MKV.
+- `studio_rig.py`:
+  - `setup_studio(style)`, where style is studio (dark cyclorama), grid_floor or deep_space. It sets Cycles,
+    AgX, a bloom compositor, motion blur, and quality presets final/draft/preview.
+  - Material, geometry and camera helpers.
+  - `render_frames()` writes PNGs and skips frames already on disk.
+- `scenes/`: hand-built, tested scenes. Each module has `META` (id, style, mood, equation in mathtext, facts,
+  default text, variants, loop) and `build(params)`, which returns frames, fps, numbers and summary.
+  Add new scenes here.
+- `generate_manim.py`:
+  - `plan`: picks the least-recently-used scene and a variant, builds a preview frame in a child process, and
+    has Gemini write title/hook/payoff/caption. Numbers are checked against the scene's facts, with a
+    template fallback.
+  - `render --part K --parts N`: renders every Nth frame.
+  - `finish`: renders any missing frames, then adds overlays (title + hook with a top scrim, an equation card
+    via matplotlib mathtext, a payoff line, a watermark) and the procedural music from `audio_engine.py`.
+    Encodes x264 CRF 16.
+  - Optional self-healing Gemini-written scenes: repo variable `CUSTOM_SCENE_RATE` (0–1, default 0). Each is
+    compiled, built and test-rendered in a subprocess, errors are fed back up to 3 times, and it falls back to
+    the library.
+- `.github/workflows/daily-stem.yml`: plan job → 12 parallel render jobs → finish job (Discord + history
+  commit) → alert on failure. Schedule: Saturday 15:17 UTC. Manual inputs: scene, parts.
+- Render settings for 2-core runners: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
+  That is about 50 s per 1080x1920 frame (12 s at 24 fps = 288 frames ≈ 280 runner-minutes). Making the repo
+  public would make Actions free and give 4-core runners; that's Caleb's call.
+- Local test: `RENDER_QUALITY=preview python generate_manim.py all --scene pendulum_wave --seconds 2`.
+
+## Why the old Blender pipeline failed (Dec 19, 2026)
+- The "26-minute hang": Blender 4.0 reset the video container to MKV when the output format was set, so the
+  file was `raw_3d.mp40001-0160.mkv`. The `raw_3d*.mp4` glob found nothing, and all frames were re-rendered 3×.
+- The "5-minute crash": EEVEE on emulated OpenGL took 33–50 s per 540x960 frame, two attempts were rejected as
+  too heavy, then the generated script crashed on an RGBA 5-tuple.
+
+## Scene ideas queue (build with verified physics)
+Lorenz attractor (two nearly identical starts diverging), golden-angle sunflower (137.5° vs 137°), Earth–Venus
+pentagram, Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
+prism dispersion, Möbius strip, brachistochrone race.

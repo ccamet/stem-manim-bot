@@ -1,47 +1,156 @@
-name: Daily STEM Manim Bot
+name: STEM 3D Video
 
+# Weekly by default (Saturday 10:17 AM ET). Each video is ~280 runner-minutes on 2-core private runners,
+# split across parallel jobs so it finishes in ~30 minutes. Run it by hand any time from the Actions tab.
 on:
   schedule:
-    - cron: "0 17 * * 1,3,5"
+    - cron: "17 15 * * 6"
   workflow_dispatch:
+    inputs:
+      scene:
+        description: "Scene id (blank = next in rotation)"
+        required: false
+        default: ""
+      parts:
+        description: "Parallel render jobs"
+        required: false
+        default: "12"
 
 permissions:
   contents: write
 
+concurrency:
+  group: stem-3d
+  cancel-in-progress: false
+
+env:
+  BPY_LIBS: libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1
+
 jobs:
-  render-stem:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
+    outputs:
+      matrix: ${{ steps.parts.outputs.matrix }}
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Install Blender 3D, Headless OpenGL & FFmpeg
+          cache: pip
+      - name: Install
         run: |
-          sudo apt-get update
-          sudo apt-get install -y blender ffmpeg fonts-dejavu-core xvfb libgl1-mesa-dri libegl1
-
-      - name: Install Python deps
-        run: pip install -r requirements.txt
-
-      - name: Generate & Render 3D EEVEE Video
+          sudo apt-get update -qq && sudo apt-get install -y -qq $BPY_LIBS > /dev/null
+          pip install -q -r requirements.txt
+      - name: Pick scene, write text, test-render a preview frame
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
-        run: python -u generate_manim.py
+          SCENE: ${{ github.event.inputs.scene }}
+          CUSTOM_SCENE_RATE: ${{ vars.CUSTOM_SCENE_RATE }}
+        run: python -u generate_manim.py plan
+      - id: parts
+        run: |
+          N="${{ github.event.inputs.parts }}"; N="${N:-12}"
+          echo "parts=$N" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python -c "import json;print(json.dumps(list(range($N))))")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: |
+            output/plan.json
+            output/preview/
+          retention-days: 7
 
-      - name: Deliver to Discord
+  render:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq $BPY_LIBS > /dev/null
+          pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: output
+      - name: Render frames
+        run: python -u generate_manim.py render --part ${{ matrix.part }} --parts ${{ needs.plan.outputs.parts }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ matrix.part }}
+          path: output/frames/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: ignore
+
+  finish:
+    needs: [plan, render]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq $BPY_LIBS ffmpeg fonts-inter > /dev/null
+          pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: output
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: output/frames
+          merge-multiple: true
+      - name: Titles, equation, music, encode (renders any missing frames)
+        env:
+          WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
+        run: python -u generate_manim.py finish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: |
+            output/stem_episode.mp4
+            output/caption.txt
+          retention-days: 14
+      - name: Send to Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python send_discord.py
-
-      - name: Save History So Topics Never Repeat
+      - name: Save history so scenes rotate
         run: |
           git config user.name "stem-bot"
           git config user.email "bot@users.noreply.github.com"
           git add history.json
           git commit -m "chore: log stem 3d episode" || exit 0
-          git push
+          git pull --rebase -q && git push
+
+  alert:
+    needs: [plan, render, finish]
+    if: failure()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Tell Discord the run failed
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -s -H "Content-Type: application/json" \
+            -d "{\"content\": \"⚠️ STEM 3D video run failed: $RUN_URL\"}" "$DISCORD_WEBHOOK_URL" > /dev/null || true

@@ -1,455 +1,560 @@
+"""STEM 3D video pipeline (Blender 4.5 LTS, Cycles, 1080x1920).
+
+Steps (each can run on its own GitHub job):
+  python generate_manim.py plan                 pick a scene, Gemini writes the text, test-render a preview frame
+  python generate_manim.py render --part K --parts N   render every Nth frame (part K) as PNGs
+  python generate_manim.py finish               render any missing frames, add titles/equation/audio, encode MP4
+  python generate_manim.py all                  all three in one process (local runs)
+
+Scenes come from scenes/ (hand-built and tested). With CUSTOM_SCENE_RATE > 0, Gemini sometimes writes a brand-new
+scene instead; it is compiled, built and test-rendered in a separate process, the error is fed back to Gemini up to
+3 times, and the pipeline falls back to a library scene if it still fails.
+"""
+import argparse
+import datetime as dt
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
+import sys
 import textwrap
 import time
 from pathlib import Path
-from PIL import Image, ImageStat
-from google import genai
-from pydantic import BaseModel
 
-try:
-    from audio_engine import generate_soundtrack
-except Exception:
-    generate_soundtrack = None
-
-OUT_DIR = Path('output')
-OUT_DIR.mkdir(exist_ok=True)
-HISTORY_FILE = Path('history.json')
-WATERMARK = os.environ.get('WATERMARK_TEXT') or '@orbitgrid'
-
-# Accessible, all-ages curiosity pillars (fascinating to kids, teens, AND adults - zero dry textbook jargon)
-CATEGORIES = [
-    'Mind-blowing space & gravity visuals anyone can grasp instantly (how planets bend spacetime like a glowing trampoline, why Saturn rings are paper-thin, hidden dance patterns between Earth and Venus, twin stars pulling each other)',
-    'Counterintuitive everyday physics paradoxes (why the fastest slide between two points is a curve not a straight line, how one tiny domino knocks down a skyscraper, why spinning tops refuse to fall over, waves passing right through each other)',
-    'Nature & geometry secrets hidden in plain sight (why bees always build hexagons, the golden spiral hidden in sunflowers & galaxies, the twisted loop that only has ONE side, how a row of simple swinging balls creates crazy snake waves)',
-    'Mesmerizing 3D optical & dimension illusions (the 3D shadow cast by a spinning 4D cube, how white light splits into a glowing 3D rainbow inside a glass prism, why gears with odd teeth lock up, how sound vibrations arrange glowing particles into geometric art)',
-]
-
-# 20 high-curiosity, all-ages seed concepts with built-in visual lure blueprints
-ALL_AGES_SEEDS = [
-    (
-        'The Fastest Slide Isn\'t Straight',
-        'WATCH WHICH GLOWING BALL WINS',
-        'physics',
-        'hypnotic_pendulum',
-        'Three sleek metallic tracks side-by-side (straight ramp, deep dip curve, smooth brachistochrone curve) over the reflective grid floor. Three glowing neon spheres release at frame 1 and race down; the curved track wins decisively before the straight ramp!',
-    ),
-    (
-        'How Gravity Actually Bends Space',
-        'WATCH THE GRID SINK UNDER MASS',
-        'deep_space',
-        'deep_space',
-        'A luminous cyan 3D coordinate grid sheet suspended in deep space, deeply warped into a funnel under a glowing textured planet while a metallic moon orbits smoothly along the curved funnel leaving a glowing trail.',
-    ),
-    (
-        'The Hidden Dance of Earth & Venus',
-        'WAIT FOR THE 5-PETAL FLOWER',
-        'deep_space',
-        'deep_space',
-        'Two glowing planets (blue Earth, golden Venus) orbiting a blazing Sun in deep space; neon energy chords connect their positions across frames, revealing a breathtaking 5-petal rose mandala hovering in space.',
-    ),
-    (
-        'Why Pendulums Turn Into a Snake',
-        'DON\'T BLINK AT SECOND 4',
-        'grid_floor',
-        'hypnotic_pendulum',
-        'A sleek brushed-gold overhead arch over the obsidian grid floor with 14 glowing glass/neon spheres hanging on slightly increasing cable lengths, swinging in unison at frame 1 before morphing into mesmerizing traveling waves and double-helix crossovers.',
-    ),
-    (
-        'One Domino Can Topple a Skyscraper',
-        'EACH PIECE IS 1.5X BIGGER',
-        'grid_floor',
-        'epic_tension',
-        'A curved row of sleek obsidian-and-cyan glowing domino slabs starting tiny and growing exponentially larger into a massive monolith; animated tipping chain reaction from frame 1 building to the giant final slab crashing down.',
-    ),
-    (
-        'The 3D Shadow of a 4D Cube',
-        'YOUR BRAIN CAN\'T UNSEE THIS',
-        'grid_floor',
-        'satisfying_zen',
-        'A glowing crystal-and-chrome tesseract (nested inner and outer cubes linked at all 8 corners by neon cyan struts) continuously turning inside-out in 4D rotation above the reflective grid floor.',
-    ),
-    (
-        'How Light Splits Into a Rainbow',
-        'WATCH WHITE LIGHT BREAK APART',
-        'grid_floor',
-        'wonder_crystal',
-        'A sharp crystal triangular glass prism hovering over the dark reflective floor; a blazing white laser beam hits one face on frame 1 and refracts out the other side into 7 vibrant glowing rainbow beams fanning across the glossy floor.',
-    ),
-    (
-        'The Shape With Only One Side',
-        'FOLLOW THE GLOWING SPHERE',
-        'grid_floor',
-        'satisfying_zen',
-        'A wide brushed-gold Mobius strip sculpture floating over the reflective floor while a bright cyan glowing orb glides continuously along its surface, proving it covers both sides without ever crossing an edge.',
-    ),
-    (
-        'Why Spinning Tops Defy Gravity',
-        'IT REFUSES TO FALL OVER',
-        'grid_floor',
-        'hypnotic_pendulum',
-        'A precision chrome-and-gold gyroscope/top tilted at a dramatic 35-degree angle spinning rapidly on a pinpoint over the glossy floor, precessing smoothly in a circle with glowing cyan rotational rings visualizing angular momentum.',
-    ),
-    (
-        'Why Bees Only Build Hexagons',
-        'THE STRONGEST SHAPE IN NATURE',
-        'grid_floor',
-        'wonder_crystal',
-        'A floating 3D honeycomb cluster of glowing amber-gold hexagonal crystal cells rising and locking seamlessly together with zero wasted gaps over the dark reflective floor as light ripples across the cells.',
-    ),
-    (
-        'When Two Waves Collide',
-        'WATCH THEM PASS RIGHT THROUGH',
-        'grid_floor',
-        'hypnotic_pendulum',
-        'A shimmering translucent cyan glass wave surface over the obsidian grid where two circular ripples expand from glowing twin orbs, colliding into sharp bright interference peaks in the center.',
-    ),
-    (
-        'The Secret Spiral Inside Sunflowers',
-        'NATURE\'S 137.5 DEGREE CHEAT CODE',
-        'grid_floor',
-        'wonder_crystal',
-        'A blooming 3D golden-angle crystal spiral made of 90 glowing emerald and gold spheres arranged tightly from the center outward, gently pulsing and rotating so the twin interlocking spirals jump right out.',
-    ),
-    (
-        'What Happens When Two Stars Collide',
-        'WATCH THE ORBIT SPIRAL IN',
-        'deep_space',
-        'epic_tension',
-        'Two brilliant stars (electric blue and fiery orange) locked in a tight binary spiral in deep space, pulling glowing plasma ribbons off each other and orbiting faster as they spiral closer together.',
-    ),
-    (
-        'Why This Curve Never Repeats',
-        'CHAOS LOCKED INTO A BUTTERFLY',
-        'grid_floor',
-        'wonder_crystal',
-        'A luminous butterfly-shaped 3D chaos loop already 30% formed at frame 1 with two bright neon orbs (cyan and magenta) racing along twin glowing ribbon paths that weave around each other without ever overlapping.',
-    ),
-    (
-        'The Invisible Shield Around Earth',
-        'HOW MAGNETS BLOCK SOLAR STORMS',
-        'deep_space',
-        'deep_space',
-        'A glowing blue Earth spinning in deep space surrounded by symmetrical arching neon-cyan magnetic field rings deflecting a stream of bright golden solar-wind particles flowing past.',
-    ),
-    (
-        'Why Saturn\'s Rings Are Paper Thin',
-        'MILLIONS OF ICY ROCKS IN ONE PLANE',
-        'deep_space',
-        'deep_space',
-        'A photorealistic golden ringed planet in deep space as the camera glides from a wide tilted view down to an ultra-thin edge-on angle, showing glowing icy ring bands shimmering as they orbit.',
-    ),
-    (
-        'Why Some Gears Can Never Turn',
-        'SPOT THE LOCKED WHEEL',
-        'grid_floor',
-        'hypnotic_pendulum',
-        'Three sleek metallic-gold and neon-rimmed interlocking 3D gears arranged in a glowing triangle over the dark floor: two spin smoothly before a third drops in to form an impossible 3-gear lock, then lifts to release motion.',
-    ),
-    (
-        'How Sound Draws Geometry',
-        'WATCH VIBRATIONS SHAPE PATTERNS',
-        'grid_floor',
-        'wonder_crystal',
-        'A dark obsidian square vibration plate glowing with crisp neon geometric nodal rings as dozens of tiny golden spheres glide across the surface and lock into a symmetrical star pattern.',
-    ),
-    (
-        'The Spinning Ring Optical Illusion',
-        'WHICH WAY IS IT TURNING?',
-        'grid_floor',
-        'satisfying_zen',
-        'Three nested gleaming chrome-and-cyan rings rotating smoothly at offset angles inside one another over the glossy grid floor, creating a hypnotic depth-reversing kinetic sculpture.',
-    ),
-    (
-        'Why Planets Orbit in Ovals',
-        'WATCH IT SPEED UP NEAR THE SUN',
-        'deep_space',
-        'deep_space',
-        'A blazing golden star positioned off-center inside a glowing cyan elliptical orbit track; a sleek blue planet whips rapidly past the close side (brightening its trail) and slows gracefully on the far arc.',
-    ),
-]
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "output"
+FRAMES = OUT / "frames"
+PLAN = OUT / "plan.json"
+HISTORY = ROOT / "history.json"
+WATERMARK = os.environ.get("WATERMARK_TEXT") or ""
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
+W, H = 1080, 1920
+TOP_SAFE, BOTTOM_SAFE = 275, 265  # Dynamic Island / TikTok UI clearance (px)
 
 
-class BlenderSpec(BaseModel):
-    title: str          # Plain-English, all-ages curiosity hook (4-7 words, NO dry textbook jargon!)
-    hook_subtext: str   # Short 3-6 word ALL-CAPS visual lure cue (e.g. "WATCH WHICH BALL WINS")
-    caption_post: str   # 1-2 fun, plain-English sentences explaining the cool why + 4 hashtags
-    sound_mood: str     # deep_space, hypnotic_pendulum, wonder_crystal, epic_tension, or satisfying_zen
-    code: str
+def log(*a):
+    print(*a, flush=True)
 
 
-def pick_topic_prompt(history: list[str]) -> str:
-    hist_blob = ' || '.join(h.lower() for h in history)
-    unused = [s for s in ALL_AGES_SEEDS if s[0].lower()[:22] not in hist_blob]
-
-    if unused and random.random() < 0.60:
-        title, lure, env_hint, mood, visual = random.choice(unused)
-        style_str = 'deep_space' if env_hint == 'deep_space' else 'grid_floor'
-        return (
-            f'BUILD THIS EXACT ALL-AGES CONCEPT:\n'
-            f'- Title: "{title}"\n'
-            f'- Hook Subtext: "{lure}"\n'
-            f'- Studio style: "{style_str}"\n'
-            f'- Sound mood: "{mood}"\n'
-            f'- Visual Blueprint (make it stunning and recognizable from Frame 1!): {visual}'
-        )
-
-    cat = random.choice(CATEGORIES)
-    samples = '\n'.join(f'- "{s[0]}" ({s[1]})' for s in random.sample(ALL_AGES_SEEDS, k=3))
-    return (
-        f'Category: {cat}\n\n'
-        f'Invent a BRAND-NEW concept with the exact same all-ages curiosity appeal (exciting for middle schoolers, high schoolers, and adults alike—zero boring textbook jargon):\n'
-        f'{samples}'
-    )
-
-
-def run_blender(scene_file: Path, mode: str, engine: str = 'EEVEE') -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env['RENDER_MODE'] = mode
-    env['RENDER_ENGINE'] = engine
-    env['PYTHONPATH'] = str(Path.cwd())
-
-    cmd = ['blender', '--background', '--python-exit-code', '1', '--python', str(scene_file)]
-    if engine == 'EEVEE' and shutil.which('xvfb-run'):
-        env['LIBGL_ALWAYS_SOFTWARE'] = '1'
-        env['GALLIUM_DRIVER'] = 'llvmpipe'
-        env['MESA_GL_VERSION_OVERRIDE'] = '4.5'
-        cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + cmd
-
-    if mode != 'FULL':
-        return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
-
-    t0 = time.monotonic()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
-    tail = []
-    last_fra = -1
-    for line in proc.stdout:
-        tail.append(line)
-        if len(tail) > 80:
-            tail.pop(0)
-        if 'Fra:' in line:
-            try:
-                fra_num = int(line.split('Fra:')[1].split()[0])
-            except Exception:
-                fra_num = -1
-            if fra_num > last_fra and (fra_num == 1 or fra_num % 10 == 0):
-                last_fra = fra_num
-                elapsed = int(time.monotonic() - t0)
-                print(f'  [{engine}] Fra:{fra_num} ({elapsed // 60}m {elapsed % 60:02d}s)', flush=True)
-    proc.wait()
-    out = ''.join(tail)
-    return subprocess.CompletedProcess(cmd, proc.returncode, stdout=out, stderr=out)
-
-
-def _probe_duration(mp4_path: Path, default_sec: float = 10.0) -> float:
+# ------------------------------------------------------------------ history
+def load_history():
+    if not HISTORY.exists():
+        return []
     try:
-        res = subprocess.run(
-            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', str(mp4_path)],
-            capture_output=True,
-            text=True,
-            timeout=15,
+        data = json.loads(HISTORY.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    return [h if isinstance(h, dict) else {"title": str(h), "scene": None} for h in data]
+
+
+def save_history(entry):
+    hist = load_history()
+    hist.append(entry)
+    HISTORY.write_text(json.dumps(hist[-300:], indent=2), encoding="utf-8")
+
+
+# ------------------------------------------------------------------ scene choice
+def library():
+    sys.path.insert(0, str(ROOT))
+    from scenes import all_scenes
+    return all_scenes()
+
+
+def pick_scene(lib, history, forced=None):
+    if forced:
+        if forced not in lib:
+            raise SystemExit(f"Unknown scene '{forced}'. Options: {', '.join(sorted(lib))}")
+        return forced
+    last_used = {}
+    for i, h in enumerate(history):
+        if h.get("scene"):
+            last_used[h["scene"]] = i
+    # least recently used first, ties broken randomly
+    order = sorted(lib, key=lambda s: (last_used.get(s, -1), random.random()))
+    return order[0]
+
+
+def pick_variant(meta, history):
+    """Choose variant options, avoiding the exact combo used last time for this scene."""
+    variants = meta.get("variants", {})
+    used = [h.get("params") for h in history if h.get("scene") == meta["id"]]
+    for _ in range(20):
+        params = {k: random.choice(v) for k, v in variants.items()}
+        if params not in used:
+            return params
+    return {k: random.choice(v) for k, v in variants.items()}
+
+
+# ------------------------------------------------------------------ Gemini text
+def numbers_in(text):
+    return set(re.findall(r"\d+(?:\.\d+)?", text or ""))
+
+
+def allowed_numbers(meta, info):
+    nums = set()
+    for f in meta.get("facts", []):
+        nums |= numbers_in(f)
+    nums |= numbers_in(info.get("summary", ""))
+    for n in info.get("numbers", []):
+        nums.add(str(n))
+    nums |= numbers_in(meta.get("default_title", "")) | numbers_in(meta.get("default_hook", ""))
+    return nums
+
+
+def gemini_text(meta, info, history):
+    """Title, hook, payoff line and caption. Falls back to the scene's own text if Gemini fails."""
+    fallback = {
+        "title": meta["default_title"],
+        "hook": meta["default_hook"],
+        "payoff": meta.get("default_payoff", ""),
+        "caption": meta.get("default_caption", meta["default_title"] + " #science #physics #satisfying #stem"),
+        "source": "template",
+    }
+    if not os.environ.get("GEMINI_API_KEY"):
+        return fallback
+    try:
+        from google import genai
+        from pydantic import BaseModel
+
+        class Text(BaseModel):
+            title: str
+            hook: str
+            payoff: str
+            caption: str
+
+        recent = [h.get("title", "") for h in history[-30:]]
+        system = (
+            "You write on-screen text for a voiceless, high-end 3D science short (TikTok/YouTube Shorts) for all "
+            "ages: curious 11-year-olds, teens and adults. No narration exists, so the text must make the "
+            "visual click. Plain English, zero jargon, no emoji. Use ONLY facts given to you; every number you "
+            "write must appear in the FACTS.\n"
+            "- title: 4-7 words, a curiosity hook in Title Case (e.g. 'Why Pendulums Turn Into a Snake').\n"
+            "- hook: 3-6 words, ALL CAPS, tells the viewer what to watch for (e.g. 'WAIT FOR THEM TO LINE UP').\n"
+            "- payoff: 4-9 words shown near the end that explains the trick in plain words.\n"
+            "- caption: 1-2 fun sentences explaining the science + exactly 4 hashtags."
         )
-        val = float((res.stdout or '').strip())
-        if 2.0 <= val <= 30.0:
-            return val
-    except Exception:
-        pass
-    return default_sec
+        prompt = (
+            f"SCENE: {meta['id']}\nWHAT THE VIDEO SHOWS: {info.get('summary', '')}\n"
+            f"FACTS:\n- " + "\n- ".join(meta.get("facts", [])) +
+            f"\nEXAMPLE TITLE: {meta['default_title']}\nEXAMPLE HOOK: {meta['default_hook']}\n"
+            f"Do not reuse these recent titles: {recent}"
+        )
+        client = genai.Client()
+        ok_nums = allowed_numbers(meta, info)
+        feedback = ""
+        for attempt in range(3):
+            res = client.interactions.create(
+                model=GEMINI_MODEL,
+                system_instruction=system,
+                input=prompt + feedback,
+                response_format={"type": "text", "mime_type": "application/json",
+                                 "schema": Text.model_json_schema()},
+            )
+            t = Text.model_validate_json(res.output_text)
+            problems = []
+            if not 3 <= len(t.title.split()) <= 8:
+                problems.append("title must be 4-7 words")
+            if not 2 <= len(t.hook.split()) <= 7:
+                problems.append("hook must be 3-6 words")
+            if len(t.payoff.split()) > 10:
+                problems.append("payoff must be at most 9 words")
+            bad = (numbers_in(t.title + " " + t.hook + " " + t.payoff + " " + t.caption) - ok_nums)
+            if bad:
+                problems.append(f"these numbers are not in the FACTS: {sorted(bad)}")
+            if t.caption.count("#") < 3:
+                problems.append("caption needs 4 hashtags")
+            if not problems:
+                return {"title": t.title.strip(), "hook": t.hook.strip().upper(), "payoff": t.payoff.strip(),
+                        "caption": t.caption.strip(), "source": "gemini"}
+            feedback = "\n\nYour last answer had problems: " + "; ".join(problems) + ". Fix them."
+            log(f"[text] attempt {attempt + 1} rejected: {problems}")
+    except Exception as e:  # network, quota, schema
+        log(f"[text] Gemini failed ({type(e).__name__}: {e}); using the scene's own text")
+    return fallback
 
 
-def build_and_render(client: genai.Client, system_prompt: str, user_prompt: str) -> BlenderSpec:
-    last_error = ''
-    scene_file = Path('scene_gen.py')
-    test_png = OUT_DIR / 'test_frame.png'
-    active_engine = 'EEVEE'
+# ------------------------------------------------------------------ custom scenes (self-healing)
+CUSTOM_RULES = """Write a Python module for Blender 4.5 (bpy) that defines build(params) and returns
+{"frames": int, "fps": int, "numbers": [ints used in facts], "summary": "one sentence of what is shown"}.
+Use ONLY these helpers: from studio_rig import setup_studio, add_camera, animate_orbit_camera, add_sphere,
+add_cylinder_between, add_box, add_torus, make_glowing_curve, make_3d_surface, make_glass_material,
+make_metal_material, make_glossy_material, make_emissive_material, make_emissive_glass, make_planet_material,
+make_star_material, keyframe_path, fade_in, set_linear, empty, hex_color, FRAME_HOOKS.
+Rules: call setup_studio(style, fps=24, duration_sec=12) first (style studio | grid_floor | deep_space); keep
+under 150k vertices; no volumetrics; animate with keyframes; hero object centred near (0,0,1.8) (deep_space:
+(0,0,0)), 3-5 units wide; add exactly one camera; do NOT render or add text. Return only the code."""
 
+
+def validate_scene_code(code, workdir):
+    """Compile, build and test-render a candidate scene in a separate process. Returns (ok, error_text)."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    mod = workdir / "custom_scene.py"
+    mod.write_text(code, encoding="utf-8")
+    try:
+        compile(code, str(mod), "exec")
+    except SyntaxError as e:
+        return False, f"SyntaxError: {e}"
+    probe = workdir / "probe.py"
+    probe.write_text(textwrap.dedent(f"""
+        import sys, os, json
+        sys.path[:0] = [{str(ROOT)!r}, {str(workdir)!r}]
+        os.environ["RENDER_QUALITY"] = "preview"
+        import bpy, studio_rig, custom_scene
+        info = custom_scene.build({{}})
+        st = studio_rig.scene_stats()
+        assert bpy.context.scene.camera is not None, "no camera"
+        assert st["vertices"] < 400000, f"too heavy: {{st['vertices']}} vertices"
+        f = bpy.context.scene.frame_end // 2
+        studio_rig.render_frames({str(workdir / 'frames')!r}, [f])
+        print("PROBE_OK", json.dumps({{"info": info, "stats": st, "frame": f}}))
+    """), encoding="utf-8")
+    try:
+        r = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return False, "Test build/render took over 10 minutes: make the scene much lighter."
+    if "PROBE_OK" not in r.stdout:
+        tail = (r.stderr or r.stdout)[-1500:]
+        return False, tail
+    from PIL import Image, ImageStat
+    png = sorted((workdir / "frames").glob("*.png"))[-1]
+    luma = ImageStat.Stat(Image.open(png).convert("L")).mean[0]
+    if luma < 6:
+        return False, f"Test frame is almost black (brightness {luma:.1f}/255): light the hero object."
+    return True, ""
+
+
+def gemini_custom_scene(history):
+    from google import genai
+    client = genai.Client()
+    recent = [h.get("title", "") for h in history[-30:]]
+    ask = ("Invent one striking, physically accurate STEM visual (space, math, physics, nature geometry) that is "
+           f"not one of: {recent}. " + CUSTOM_RULES)
+    feedback = ""
     for attempt in range(1, 4):
-        prompt = user_prompt
-        if last_error:
-            prompt += (
-                f'\n\nYour previous Blender script failed validation with:\n{last_error}\n'
-                'Fix the bug cleanly and return the full working Python script.'
-            )
+        res = client.interactions.create(model=GEMINI_MODEL, input=ask + feedback,
+                                         generation_config={"thinking_level": "high"})
+        code = res.output_text.strip()
+        code = re.sub(r"^```(?:python)?\s*|\s*```$", "", code)
+        ok, err = validate_scene_code(code, OUT / "custom_check")
+        if ok:
+            log(f"[custom] scene passed on attempt {attempt}")
+            return code
+        log(f"[custom] attempt {attempt} failed: {err.splitlines()[-1] if err else ''}")
+        feedback = f"\n\nYour previous code failed with:\n{err}\nFix it and return the full module."
+    return None
 
-        res = client.interactions.create(
-            model='gemini-4-hydrogen',
-            system_instruction=system_prompt,
-            input=prompt,
-            generation_config={'thinking_level': 'high'},
-            response_format={
-                'type': 'text',
-                'mime_type': 'application/json',
-                'schema': BlenderSpec.model_json_schema(),
-            },
-        )
-        spec = BlenderSpec.model_validate_json(res.output_text)
-        scene_file.write_text(spec.code, encoding='utf-8')
-        if test_png.exists():
-            test_png.unlink()
 
-        print(f'[Attempt {attempt}/3] 1-frame sanity + speed test ({active_engine}): {spec.title}', flush=True)
-        t0 = time.monotonic()
+# ------------------------------------------------------------------ build helpers
+def build_from_plan(plan):
+    os.environ.setdefault("RENDER_QUALITY", plan.get("quality", "final"))
+    sys.path.insert(0, str(ROOT))
+    if plan.get("custom_code"):
+        p = OUT / "custom_scene.py"
+        p.write_text(plan["custom_code"], encoding="utf-8")
+        sys.path.insert(0, str(OUT))
+        import custom_scene as mod
+    else:
+        mod = library()[plan["scene"]]
+    info = mod.build(plan.get("params", {}))
+    tweak = plan.get("render", {})
+    if tweak:
+        import bpy
+        cy = bpy.context.scene.cycles
+        for k, v in tweak.items():
+            setattr(cy, k, v)
+    return info
+
+
+def render_settings():
+    """Tuned for 2-core GitHub runners: 20 samples + OpenImageDenoise looks the same as 40 at ~3/4 the time."""
+    return {"samples": int(os.environ.get("SAMPLES", "20")), "adaptive_min_samples": 4,
+            "adaptive_threshold": 0.06, "use_light_tree": False}
+
+
+# ------------------------------------------------------------------ steps
+def step_plan(forced_scene=None, seconds=None):
+    OUT.mkdir(exist_ok=True)
+    history = load_history()
+    lib = library()
+    plan = {"created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "quality": "final",
+            "render": render_settings()}
+
+    rate = float(os.environ.get("CUSTOM_SCENE_RATE", "0") or 0)
+    code = None
+    if not forced_scene and rate > 0 and random.random() < rate and os.environ.get("GEMINI_API_KEY"):
         try:
-            check = run_blender(scene_file, mode='TEST', engine=active_engine)
-        except subprocess.TimeoutExpired:
-            last_error = 'Single test frame timed out (>90s). Simplify geometry (<30k vertices, no volumetrics).'
-            print(f'[WARN] Attempt {attempt} test frame timed out, simplifying...', flush=True)
-            continue
-        elapsed = time.monotonic() - t0
+            code = gemini_custom_scene(history)
+        except Exception as e:
+            log(f"[custom] Gemini scene failed: {e}")
+    if code:
+        plan.update({"scene": "custom", "params": {}, "custom_code": code,
+                     "meta": {"id": "custom", "mood": "wonder_crystal", "equation": "", "facts": [],
+                              "default_title": "Watch This Pattern Appear", "default_hook": "WAIT FOR IT"}})
+    else:
+        sid = pick_scene(lib, history, forced_scene)
+        meta = lib[sid].META
+        plan.update({"scene": sid, "params": pick_variant(meta, history),
+                     "meta": {k: meta[k] for k in meta if k != "variants"}})
+        if seconds:
+            plan["params"]["duration"] = float(seconds)
 
-        # If headless EEVEE GL fails at OS level, immediately retry same script with fast Cycles fallback
-        if (check.returncode != 0 or not test_png.exists()) and active_engine == 'EEVEE':
-            err_blob = (check.stderr or check.stdout or '').lower()
-            if any(k in err_blob for k in ('display', 'opengl', 'egl', 'glx', 'gpu', 'segmentation', 'core dumped', 'xvfb')):
-                print('[WARN] Headless EEVEE OpenGL unavailable on runner; switching to ultra-fast Cycles fallback...', flush=True)
-                active_engine = 'CYCLES'
-                t0 = time.monotonic()
-                check = run_blender(scene_file, mode='TEST', engine='CYCLES')
-                elapsed = time.monotonic() - t0
+    # build in a child process (bpy can only build one scene per process cleanly) and grab a preview frame
+    probe = OUT / "plan_probe.py"
+    PLAN.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    probe.write_text(textwrap.dedent(f"""
+        import sys, json, os
+        sys.path.insert(0, {str(ROOT)!r})
+        os.environ["RENDER_QUALITY"] = "preview"
+        import generate_manim as g, studio_rig, bpy
+        plan = json.loads(open({str(PLAN)!r}).read())
+        plan["quality"] = "preview"
+        info = g.build_from_plan(plan)
+        info["stats"] = studio_rig.scene_stats()
+        f = int(bpy.context.scene.frame_end * 0.45)
+        studio_rig.render_frames({str(OUT / 'preview')!r}, [f])
+        print("INFO=" + json.dumps(info))
+    """), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=900)
+    line = [ln for ln in r.stdout.splitlines() if ln.startswith("INFO=")]
+    if r.returncode != 0 or not line:
+        log((r.stderr or r.stdout)[-3000:])
+        raise SystemExit("Scene failed to build/render a preview frame")
+    info = json.loads(line[-1][5:])
+    plan["info"] = info
+    plan["text"] = gemini_text(plan["meta"], info, history)
+    PLAN.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    log(f"[plan] {plan['scene']} {plan['params']} | {info['frames']} frames @ {info['fps']} fps | "
+        f"{info['stats']['vertices']} verts")
+    log(f"[plan] title: {plan['text']['title']} | hook: {plan['text']['hook']} ({plan['text']['source']})")
+    return plan
 
-        if check.returncode != 0 or not test_png.exists():
-            last_error = (check.stderr or check.stdout)[-1800:]
-            print(f'[WARN] Attempt {attempt} crashed during test frame, auto-healing...', flush=True)
-            continue
 
-        mean_luma = ImageStat.Stat(Image.open(test_png).convert('L')).mean[0]
-        warm_sec = elapsed
-        for ln in (check.stdout or '').splitlines():
-            if 'WARM_FRAME_SEC=' in ln:
-                try:
-                    warm_sec = float(ln.split('WARM_FRAME_SEC=')[1].strip())
-                except Exception:
-                    pass
-        print(f'[INFO] Test ({active_engine}): total {elapsed:.1f}s | warm frame {warm_sec:.2f}s | brightness {mean_luma:.1f}/255', flush=True)
-        if mean_luma < 5.0:
-            last_error = (
-                f'Test frame rendered too dark (mean brightness {mean_luma:.1f}/255). '
-                'Center the hero 3D object at the camera target, scale 3-5 units wide, and use bright emissive/metallic highlights.'
-            )
-            print('[WARN] Test frame too dark/empty, auto-healing...', flush=True)
-            continue
+def frames_for_part(total, part, parts):
+    return [f for f in range(1, total + 1) if (f - 1) % parts == part]
 
-        max_warm_sec = 6.5
-        if warm_sec > max_warm_sec:
-            last_error = (
-                f'Warm frame took {warm_sec:.1f}s (budget <= {max_warm_sec:.1f}s). Keep total vertices under 20k, '
-                'avoid subdivision modifiers > 1, avoid volumetric shaders, and keep curve point counts <= 250.'
-            )
-            print(f'[WARN] Scene too heavy ({warm_sec:.1f}s/warm frame), simplifying...', flush=True)
-            continue
 
-        print(f'[OK] Sanity & speed check passed! Starting full {active_engine} 3D render: {spec.title}', flush=True)
-        for old in OUT_DIR.glob('raw_3d*.mp4'):
-            old.unlink()
-        full = run_blender(scene_file, mode='FULL', engine=active_engine)
-        if full.returncode == 0 and list(OUT_DIR.glob('raw_3d*.mp4')):
-            return spec
+def step_render(part, parts):
+    plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    info = build_from_plan(plan)
+    import studio_rig
+    frames = frames_for_part(info["frames"], part, parts)
+    log(f"[render] part {part + 1}/{parts}: {len(frames)} frames of {info['frames']}")
+    t0 = time.monotonic()
+    studio_rig.render_frames(str(FRAMES), frames, log=log)
+    log(f"[render] part {part + 1} done in {(time.monotonic() - t0) / 60:.1f} min")
 
-        last_error = (full.stderr or full.stdout)[-1800:]
-        print(f'[WARN] Full render failed on attempt {attempt}, auto-healing...', flush=True)
 
-    raise RuntimeError(f'Blender render failed after 3 attempts:\n{last_error}')
+def missing_frames(total):
+    return [f for f in range(1, total + 1)
+            if not (FRAMES / f"{f:04d}.png").exists() or (FRAMES / f"{f:04d}.png").stat().st_size < 1000]
+
+
+# ------------------------------------------------------------------ finishing
+FONT_DIRS = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter", str(ROOT / "assets" / "fonts")]
+
+
+def font(names, size):
+    from PIL import ImageFont
+    for d in FONT_DIRS:
+        for n in names:
+            p = Path(d) / n
+            if p.exists():
+                return ImageFont.truetype(str(p), size)
+    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",):
+        if Path(p).exists():
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+def _fit_lines(draw, text, fnt, max_w):
+    words, lines, cur = text.split(), [], ""
+    for w_ in words:
+        trial = (cur + " " + w_).strip()
+        if draw.textlength(trial, font=fnt) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = w_
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def make_overlays(plan, tmp):
+    """Transparent 1080x1920 PNG layers: top scrim + title/hook, equation card, payoff line, watermark."""
+    from PIL import Image, ImageDraw, ImageFilter
+    text = plan["text"]
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    # 1) top scrim + title + hook (whole video)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    scrim = Image.new("L", (1, 760))
+    for y in range(760):
+        scrim.putpixel((0, y), int(175 * (1 - y / 760) ** 1.6))
+    im.paste(Image.new("RGBA", (W, 760), (2, 4, 10, 255)), (0, 0), scrim.resize((W, 760)))
+    d = ImageDraw.Draw(im)
+    tfont = font(["InterDisplay-Black.otf", "Inter-Black.otf"], 78)
+    lines = _fit_lines(d, text["title"], tfont, W - 140)
+    if len(lines) > 2:
+        tfont = font(["InterDisplay-Black.otf", "Inter-Black.otf"], 64)
+        lines = _fit_lines(d, text["title"], tfont, W - 120)
+    y = TOP_SAFE + 30
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    for ln in lines:
+        tw = d.textlength(ln, font=tfont)
+        sd.text(((W - tw) / 2, y + 6), ln, font=tfont, fill=(0, 0, 0, 200))
+        d.text(((W - tw) / 2, y), ln, font=tfont, fill=(255, 255, 255, 250))
+        y += int(tfont.size * 1.12)
+    hfont = font(["InterDisplay-Bold.otf", "Inter-Bold.otf"], 36)
+    hook = text["hook"].upper()
+    tw = d.textlength(hook, font=hfont)
+    y += 14
+    d.rounded_rectangle(((W - tw) / 2 - 26, y - 10, (W + tw) / 2 + 26, y + 52), radius=30,
+                        fill=(56, 189, 248, 38), outline=(56, 189, 248, 150), width=2)
+    d.text(((W - tw) / 2, y), hook, font=hfont, fill=(186, 230, 253, 255))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(8))
+    title_png = tmp / "title.png"
+    Image.alpha_composite(shadow, im).save(title_png)
+
+    # 2) equation card (rendered with matplotlib mathtext, no LaTeX needed)
+    eq_png = None
+    eq = (plan.get("meta") or {}).get("equation")
+    if eq:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        matplotlib.rcParams["mathtext.fontset"] = "stix"
+        fig = plt.figure(figsize=(8, 1.6), dpi=150)
+        fig.patch.set_alpha(0)
+        fig.text(0.5, 0.5, eq, fontsize=44, color="white", ha="center", va="center")
+        raw = tmp / "eq_raw.png"
+        fig.savefig(raw, transparent=True, bbox_inches="tight", pad_inches=0.08)
+        plt.close(fig)
+        eqim = Image.open(raw).convert("RGBA")
+        scale = min(1.0, 760 / eqim.width, 150 / eqim.height)
+        eqim = eqim.resize((int(eqim.width * scale), int(eqim.height * scale)), Image.LANCZOS)
+        card = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card)
+        cw, ch = eqim.width + 90, eqim.height + 60
+        cx, cy = (W - cw) // 2, H - BOTTOM_SAFE - 150 - ch
+        cd.rounded_rectangle((cx, cy, cx + cw, cy + ch), radius=28, fill=(6, 10, 22, 170),
+                             outline=(255, 255, 255, 60), width=2)
+        card.alpha_composite(eqim, (cx + 45, cy + 30))
+        eq_png = tmp / "equation.png"
+        card.save(eq_png)
+
+    # 3) payoff line (last part of the video)
+    pay_png = None
+    if text.get("payoff"):
+        pim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(pim)
+        pfont = font(["InterDisplay-Bold.otf", "Inter-Bold.otf"], 50)
+        plines = _fit_lines(pd, text["payoff"], pfont, W - 160)[:2]
+        yy = H - BOTTOM_SAFE - 150 - len(plines) * 62
+        box_w = max(pd.textlength(l, font=pfont) for l in plines) + 70
+        pd.rounded_rectangle(((W - box_w) / 2, yy - 24, (W + box_w) / 2, yy + len(plines) * 62 + 14),
+                             radius=30, fill=(6, 10, 22, 180))
+        for ln in plines:
+            tw = pd.textlength(ln, font=pfont)
+            pd.text(((W - tw) / 2, yy), ln, font=pfont, fill=(255, 255, 255, 255))
+            yy += 62
+        pay_png = tmp / "payoff.png"
+        pim.save(pay_png)
+
+    # 4) watermark
+    wm_png = None
+    if WATERMARK:
+        wim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        wd = ImageDraw.Draw(wim)
+        wfont = font(["Inter-SemiBold.otf", "Inter-Bold.otf"], 30)
+        tw = wd.textlength(WATERMARK, font=wfont)
+        wd.text(((W - tw) / 2, H - BOTTOM_SAFE - 52), WATERMARK, font=wfont, fill=(255, 255, 255, 150))
+        wm_png = tmp / "watermark.png"
+        wim.save(wm_png)
+    return title_png, eq_png, pay_png, wm_png
+
+
+def step_finish():
+    plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    info = plan["info"]
+    total, fps = info["frames"], info["fps"]
+    miss = missing_frames(total)
+    if miss:
+        log(f"[finish] {len(miss)} frames missing; rendering them here")
+        if len(miss) > total * 0.5:
+            raise SystemExit("More than half the frames are missing; the render jobs failed.")
+        build_from_plan(plan)
+        import studio_rig
+        studio_rig.render_frames(str(FRAMES), miss, log=log)
+    dur = total / fps
+    tmp = OUT / "overlays"
+    title_png, eq_png, pay_png, wm_png = make_overlays(plan, tmp)
+
+    sys.path.insert(0, str(ROOT))
+    from audio_engine import generate_soundtrack
+    wav = OUT / "bgm.wav"
+    generate_soundtrack(str(wav), duration_sec=dur, mood=(plan.get("meta") or {}).get("mood", "wonder_crystal"))
+
+    loop = bool((plan.get("meta") or {}).get("loop"))
+    inputs = ["-framerate", str(fps), "-i", str(FRAMES / "%04d.png")]
+    layers = [(title_png, 0.0, dur, 0.5, None)]
+    if eq_png:
+        layers.append((eq_png, dur * 0.22, dur * 0.62, 0.5, 0.5))
+    if pay_png:
+        layers.append((pay_png, dur * 0.66, dur, 0.5, None if loop else 0.4))
+    if wm_png:
+        layers.append((wm_png, 0.0, dur, 0.0, None))
+    fc, last = [f"[0:v]scale={W}:{H}:flags=lanczos,setsar=1[base]"], "[base]"
+    for i, (png, start, end, fin, fout) in enumerate(layers, start=1):
+        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
+        chain = f"[{i}:v]format=rgba"
+        if fin:
+            chain += f",fade=t=in:st={start:.2f}:d={fin}:alpha=1"
+        if fout:
+            chain += f",fade=t=out:st={end - fout:.2f}:d={fout}:alpha=1"
+        chain += f"[l{i}]"
+        fc.append(chain)
+        fc.append(f"{last}[l{i}]overlay=0:0:enable='between(t,{start:.2f},{end:.2f})'[v{i}]")
+        last = f"[v{i}]"
+    fc.append(f"{last}format=yuv420p[vout]")
+    a_idx = len(layers) + 1
+    inputs += ["-i", str(wav)]
+    final = OUT / "stem_episode.mp4"
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
+           "-filter_complex", ";".join(fc), "-map", "[vout]", "-map", f"{a_idx}:a",
+           "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final)]
+    subprocess.run(cmd, check=True)
+    text = plan["text"]
+    (OUT / "caption.txt").write_text(f"{text['caption']}", encoding="utf-8")
+    (OUT / "title.txt").write_text(text["title"], encoding="utf-8")
+    save_history({"date": dt.date.today().isoformat(), "scene": plan["scene"], "params": plan.get("params"),
+                  "title": text["title"]})
+    log(f"[finish] {final} ({dur:.1f}s, {total} frames) — {text['title']}")
 
 
 def main():
-    history = json.loads(HISTORY_FILE.read_text(encoding='utf-8')) if HISTORY_FILE.exists() else []
-    recent = '\n'.join(f'- {h}' for h in history[-40:]) or 'None yet'
-    topic_prompt = pick_topic_prompt(history)
-
-    system_prompt = (
-        'You are a senior 3D CGI technical artist creating viral, ALL-AGES vertical 9:16 STEM reels in Blender 4.0.\n'
-        'AUDIENCE & HOOK PHILOSOPHY (CRITICAL):\n'
-        '- Appeals to EVERY age (curious 11-year-olds, high schoolers, AND adults)—never dry/intimidating college jargon, never childish basic arithmetic.\n'
-        '- Title MUST be plain-English curiosity bait (4 to 7 words, e.g. "The Fastest Slide Isn\'t Straight", "Why Bees Only Build Hexagons").\n'
-        '- hook_subtext MUST be a punchy 3 to 6 word ALL-CAPS viewer lure (e.g. "WATCH WHICH BALL WINS", "WAIT FOR THE PATTERN").\n'
-        '- FRAME-1 LURE RULE: Frame 1 MUST already look dramatic, bright, and visually captivating—NEVER start on an empty dark floor! '
-        'The hero 3D sculpture/rig must be fully visible and already glowing/moving at frame 1 (if using a drawn curve, start bevel_factor_end >= 0.25 or pair it with a bold glowing hero rig).\n\n'
-        'TECHNICAL BLENDER RULES:\n'
-        'Import and use our pre-built studio_rig helper module (already in PYTHONPATH):\n'
-        '  import bpy, math\n'
-        '  from studio_rig import (\n'
-        '      setup_studio, animate_orbit_camera, make_glass_material, make_metal_material,\n'
-        '      make_emissive_material, make_planet_material, make_glowing_curve, make_3d_surface, render_output\n'
-        '  )\n'
-        '1. Start with setup_studio(fps=20, duration_sec=8, style="grid_floor" or "deep_space", floor_z=0.0, samples=8).\n'
-        '2. Keep geometry clean and CPU-fast (<35,000 total vertices, NO volumetric shaders, NO subsurf > 2, <= 350 points per curve) with striking color contrast (cyan, gold, magenta, glass, brushed metal).\n'
-        '3. Center the hero sculpture around (0, 0, 1.8) for grid_floor (or (0, 0, 0) for deep_space), ~3 to 5 units wide, leaving clean space top & bottom.\n'
-        '4. Animate smooth continuous motion across frames 1..160 so the visual payoff peaks around frames 95..145.\n'
-        '5. Call animate_orbit_camera(target=..., radius=..., height=..., start_deg=-35, end_deg=48, lens=44, fstop=2.8).\n'
-        '6. Do NOT add 3D text objects inside Blender (FFmpeg burns crisp titles on top).\n'
-        '7. End the script by calling render_output("output/raw_3d.mp4").\n'
-        '8. For Blender 4.0 safety: never touch deprecated Principled BSDF sockets directly and never use mesh.use_auto_smooth.\n'
-        '9. Choose the best-fitting sound_mood from: "deep_space", "hypnotic_pendulum", "wonder_crystal", "epic_tension", or "satisfying_zen".\n'
-        '10. Write a fun, accessible 1-2 sentence caption_post explaining the cool science in plain English + 4 hashtags (#science #physics #3d #satisfying).'
-    )
-
-    client = genai.Client()
-    spec = build_and_render(
-        client,
-        system_prompt,
-        f'{topic_prompt}\n\nDo NOT repeat these previous titles:\n{recent}',
-    )
-
-    raw_mp4 = sorted(OUT_DIR.glob('raw_3d*.mp4'), key=lambda p: p.stat().st_mtime, reverse=True)[0]
-    actual_dur = _probe_duration(raw_mp4, default_sec=10.0)
-    fade_v = max(1.0, round(actual_dur - 0.45, 2))
-    fade_a = max(1.0, round(actual_dur - 1.10, 2))
-    bgm_wav = OUT_DIR / 'bgm.wav'
-    final_mp4 = OUT_DIR / 'stem_episode.mp4'
-
-    title_lines = textwrap.wrap(spec.title.strip(), width=21)
-    title_file = OUT_DIR / 'title.txt'
-    title_file.write_text('\n'.join(title_lines), encoding='utf-8')
-
-    lure_text = (spec.hook_subtext or 'WAIT FOR THE PATTERN').strip().upper()
-    lure_file = OUT_DIR / 'lure.txt'
-    lure_file.write_text(lure_text, encoding='utf-8')
-    lure_y = 152 + len(title_lines) * 66 + 18
-
-    font_path = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-    font_opt = f":fontfile='{font_path}'" if Path(font_path).exists() else ''
-
-    vf = (
-        'scale=1080:1920:flags=lanczos,'
-        'unsharp=5:5:0.5:5:5:0.0,'
-        f'fade=t=in:st=0:d=0.25,fade=t=out:st={fade_v}:d=0.45,'
-        f"drawtext=textfile='{title_file.as_posix()}'{font_opt}:fontcolor=white@0.97:fontsize=54:"
-        'line_spacing=12:x=(w-text_w)/2:y=152:shadowcolor=black@0.90:shadowx=0:shadowy=5,'
-        f"drawtext=textfile='{lure_file.as_posix()}'{font_opt}:fontcolor=0x38BDF8@0.96:fontsize=28:"
-        f'x=(w-text_w)/2:y={lure_y}:shadowcolor=black@0.90:shadowx=0:shadowy=3,'
-        f"drawtext=text='{WATERMARK}'{font_opt}:fontcolor=white@0.60:fontsize=30:"
-        'x=(w-text_w)/2:y=h-295:shadowcolor=black@0.85:shadowx=0:shadowy=3'
-    )
-
-    if generate_soundtrack is not None:
-        print(f'[AUDIO] Synthesizing fitted soundtrack ({spec.sound_mood})...', flush=True)
-        generate_soundtrack(str(bgm_wav), duration_sec=actual_dur, mood=spec.sound_mood)
-        af = f'lowpass=f=3200,aecho=0.8:0.85:85|170:0.32|0.22,afade=t=in:st=0:d=0.45,afade=t=out:st={fade_a}:d=1.1,volume=0.88'
-        cmd = [
-            'ffmpeg', '-y', '-i', str(raw_mp4), '-i', str(bgm_wav),
-            '-vf', vf, '-af', af,
-            '-map', '0:v:0', '-map', '1:a:0',
-            '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
-            '-shortest', '-movflags', '+faststart', str(final_mp4),
-        ]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("step", choices=["plan", "render", "finish", "all"])
+    ap.add_argument("--part", type=int, default=0)
+    ap.add_argument("--parts", type=int, default=1)
+    ap.add_argument("--scene", default=os.environ.get("SCENE", "").strip() or None)
+    ap.add_argument("--seconds", type=float, default=None, help="shorter test videos")
+    a = ap.parse_args()
+    if a.step == "plan":
+        step_plan(a.scene, a.seconds)
+    elif a.step == "render":
+        step_render(a.part, a.parts)
+    elif a.step == "finish":
+        step_finish()
     else:
-        cmd = [
-            'ffmpeg', '-y', '-i', str(raw_mp4), '-vf', vf,
-            '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p',
-            '-movflags', '+faststart', str(final_mp4),
-        ]
-
-    subprocess.run(cmd, check=True)
-
-    (OUT_DIR / 'caption.txt').write_text(f'**{spec.title}**\n{spec.caption_post}', encoding='utf-8')
-    history.append(spec.title)
-    HISTORY_FILE.write_text(json.dumps(history, indent=2), encoding='utf-8')
-    print(f'[OK] Rendered all-ages 3D STEM video: {final_mp4} ({spec.title} | {spec.sound_mood})', flush=True)
+        step_plan(a.scene, a.seconds)
+        step_render(0, 1)
+        step_finish()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

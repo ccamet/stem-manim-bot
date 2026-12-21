@@ -93,7 +93,8 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         notes = [329.63, 392.00, 440.00, 523.25, 440.00, 392.00, 587.33, 523.25,
                  440.00, 523.25, 659.25, 587.33, 523.25, 440.00, 392.00]
         step = 0.50
-        for idx, freq in enumerate(notes):
+        for idx in range(int(d / step) + 1):
+            freq = notes[idx % len(notes)]
             st = 0.25 + idx * step
             if st < d - 0.6:
                 pan = -0.42 if idx % 2 == 0 else 0.42
@@ -107,7 +108,8 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             _add_pad_voice(left, right, t, f, a, e2, detune=0.38)
 
         arp = [523.25, 659.25, 783.99, 987.77, 880.00, 783.99, 1046.50, 783.99, 659.25, 880.00]
-        for idx, freq in enumerate(arp):
+        for idx in range(int(d / 0.72) + 1):
+            freq = arp[idx % len(arp)]
             st = 0.35 + idx * 0.72
             if st < d - 0.8:
                 _add_pluck(left, right, t, st, freq, amp=0.14, decay=1.7, pan=(-0.45 if idx % 2 == 0 else 0.45))
@@ -121,7 +123,8 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         right += sub
         for f, a in [(146.83, 0.15), (220.0, 0.12), (261.63, 0.10), (329.63, 0.09)]:
             _add_pad_voice(left, right, t, f, a * (0.4 + 0.6 * rise), _env_pad(t, 0.0, d, fade=1.2), detune=0.52)
-        for st, freq in [(1.5, 440.0), (3.5, 523.25), (5.5, 659.25)]:
+        for k in range(int(d / 2.0) + 1):
+            st, freq = 1.5 + 2.0 * k, [440.0, 523.25, 659.25, 587.33][k % 4]
             if st < d - 0.8:
                 _add_pluck(left, right, t, st, freq, amp=0.13, decay=2.0, pan=0.0)
 
@@ -131,7 +134,9 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             _add_pad_voice(left, right, t, f, a, e1, detune=0.28)
         for f, a in [(110.00, 0.22), (196.00, 0.14), (246.94, 0.11), (329.63, 0.10)]:
             _add_pad_voice(left, right, t, f, a, e2, detune=0.28)
-        for idx, freq in enumerate([587.33, 659.25, 783.99, 659.25, 987.77, 783.99]):
+        zen = [587.33, 659.25, 783.99, 659.25, 987.77, 783.99]
+        for idx in range(int(d / 1.15) + 1):
+            freq = zen[idx % len(zen)]
             st = 0.6 + idx * 1.15
             if st < d - 0.8:
                 _add_pluck(left, right, t, st, freq, amp=0.11, decay=1.9, pan=(-0.35 if idx % 2 == 0 else 0.35))
@@ -143,9 +148,12 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         for f, a in [(58.27, 0.28), (116.54, 0.16), (220.00, 0.12), (293.66, 0.10), (349.23, 0.09)]:
             _add_pad_voice(left, right, t, f, a, e2, detune=0.48)
 
-        for st, freq, pan in [(0.9, 587.33, -0.4), (2.7, 659.25, 0.4), (4.6, 880.00, -0.35), (6.2, 698.46, 0.35)]:
-            if st < d - 0.8:
-                _add_pluck(left, right, t, st, freq, amp=0.12, decay=2.2, pan=pan)
+        bells = [(0.9, 587.33, -0.4), (2.7, 659.25, 0.4), (4.6, 880.00, -0.35), (6.2, 698.46, 0.35)]
+        for k in range(int(d / 7.2) + 1):
+            for st0, freq, pan in bells:
+                st = st0 + 7.2 * k
+                if st < d - 0.8:
+                    _add_pluck(left, right, t, st, freq, amp=0.12, decay=2.2, pan=pan)
 
         rng = np.random.default_rng(42)
         white = rng.standard_normal(n)

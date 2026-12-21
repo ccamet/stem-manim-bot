@@ -1,5 +1,7 @@
+bpy==4.5.18
 google-genai>=2.0.0
 pydantic
 requests
 Pillow
 numpy
+matplotlib
