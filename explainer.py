@@ -7,6 +7,10 @@ A scene's build() returns these in its info dict (all times in seconds):
             (counter shows floor(rate * t); positions come from output/tracks.json)
   timeline: {"t0", "t1", "length", "ticks": [[t, "label"], ...]}
   graph:    {"t0", "t1", "title", "series": [{"color": "#hex", "values": [...]}], "readout": {...}}
+  readouts: [{"t0", "t1", "values": [one per frame], "fmt", "y", "x"?, "size"?, "color"?, "label"?,
+              "highlight"?: {"value", "color"}}]  big live numbers with no box (minimal scenes)
+  minimal:  true = title only during the intro (no compact title after it); "kicker" beats are short words
+            with a soft shadow and no box.
 """
 import json
 import math
@@ -151,6 +155,10 @@ class Composer:
                     im.alpha_composite(sub, ((im.width - sub.width) // 2, big.height + 6))
                 else:
                     im = big
+            elif style == "kicker":
+                f = font("black", 70 if len(b["text"]) <= 16 else 58)
+                im = self._shadowed(text_block(wrap(d, b["text"], f, W - 160), f, bg=None, pad=(24, 14),
+                                               fill=hexrgb(b.get("color", "#FFFFFF"))))
             elif style == "equation":
                 im = self._equation(b.get("text") or (plan.get("meta") or {}).get("equation", ""))
             else:
@@ -159,6 +167,15 @@ class Composer:
         self.timeline = self.info.get("timeline")
         self.graph = self.info.get("graph")
         self.labels = self.info.get("labels", [])
+        self.minimal = bool(self.info.get("minimal"))
+        self.readouts = []
+        for r in self.info.get("readouts", []):
+            lab = None
+            if r.get("label"):
+                lf = font("bold", 34)
+                lab = self._shadowed(text_block([r["label"]], lf, bg=None, pad=(14, 6),
+                                                fill=(255, 255, 255, 190)), blur=6)
+            self.readouts.append((r, lab, {}))
         self.label_font = font("bold", 28)
 
     # ---------------------------------------------------------------- pieces
@@ -169,6 +186,42 @@ class Composer:
         layer = Image.new("RGBA", (W, height), (2, 4, 10, 255))
         layer.putalpha(g.resize((W, height)))
         return layer
+
+    @staticmethod
+    def _shadowed(im, blur=10, alpha=0.85):
+        """Text with a soft dark glow behind it so it reads on any background without a box."""
+        pad = blur * 3
+        out = Image.new("RGBA", (im.width + pad * 2, im.height + pad * 2), (0, 0, 0, 0))
+        a = im.split()[3].point(lambda v: int(v * alpha))
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 255))
+        sh.putalpha(a)
+        out.alpha_composite(sh, (pad, pad + 3))
+        out = out.filter(ImageFilter.GaussianBlur(blur))
+        out.alpha_composite(im, (pad, pad))
+        return out
+
+    def _draw_readouts(self, layer, t, fidx):
+        for r, lab, cache in self.readouts:
+            a = fade(t, r["t0"], r["t1"], 0.35, 0.35)
+            if a <= 0:
+                continue
+            v = r["values"][min(len(r["values"]) - 1, fidx)]
+            txt = r["fmt"].format(v)
+            col = r.get("color", "#FFFFFF")
+            hl = r.get("highlight")
+            if hl and abs(float(v) - float(hl["value"])) < 1e-6:
+                col = hl["color"]
+            key = (txt, col)
+            if key not in cache:
+                f = font("black", int(r.get("size", 120)))
+                cache[key] = self._shadowed(text_block([txt], f, bg=None, pad=(16, 4), fill=hexrgb(col)), blur=12)
+            im = cache[key]
+            cx = int(r.get("x", W // 2))
+            y = int(r.get("y", TOP_SAFE + 40))
+            if lab is not None:
+                layer.alpha_composite(with_alpha(lab, a), (cx - lab.width // 2, y - 8))
+                y += lab.height - 40
+            layer.alpha_composite(with_alpha(im, a), (cx - im.width // 2, y))
 
     def _equation(self, eq):
         import matplotlib
@@ -296,7 +349,7 @@ class Composer:
             if self.hook:
                 layer.alpha_composite(with_alpha(self.hook, big_a),
                                       ((W - self.hook.width) // 2, TOP_SAFE + 36 + self.big_title.height))
-        if small_a > 0:
+        if small_a > 0 and not self.minimal:
             layer.alpha_composite(with_alpha(self.scrim_small, small_a), (0, 0))
             layer.alpha_composite(with_alpha(self.small_title, small_a),
                                   ((W - self.small_title.width) // 2, TOP_SAFE + 6))
@@ -306,6 +359,8 @@ class Composer:
             self._draw_graph(layer, t, fidx)
         if self.labels:
             self._draw_labels(layer, t, fidx)
+        if self.readouts:
+            self._draw_readouts(layer, t, fidx)
 
         for b, style, im in self.beats:
             a = fade(t, b["t0"], b["t1"], 0.28, 0.28)
@@ -314,6 +369,10 @@ class Composer:
             if style == "caption":
                 rise = (1 - min(1.0, (t - b["t0"]) / 0.28)) * 24
                 y = H - BOTTOM_SAFE - 40 - im.height + rise
+                layer.alpha_composite(with_alpha(im, a), ((W - im.width) // 2, int(y)))
+            elif style == "kicker":
+                rise = (1 - min(1.0, (t - b["t0"]) / 0.3)) * 18
+                y = b.get("y", 1500) - im.height / 2 + rise
                 layer.alpha_composite(with_alpha(im, a), ((W - im.width) // 2, int(y)))
             elif style == "equation":
                 y = H - BOTTOM_SAFE - 40 - 200 - im.height

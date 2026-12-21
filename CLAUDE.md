@@ -54,7 +54,12 @@ still work).
   secrets.
 - Local test: `RENDER_QUALITY=preview python generate_manim.py plan --scene X` then `... stills --times 2,8,30`.
 - Scenes so far: pendulum_wave (60 s cycle, 30-44 swings, 99-46 cm, 4/3/2 groups at 1/4, 1/3, 1/2),
-  lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout).
+  lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout),
+  sunflower_spiral (Vogel model, ~1,100 seeds as one Geometry Nodes object; angle sweeps 90 -> 120 -> 135 -> 137 -> 137.5,
+  then the 34 and 55 spirals light up and petals unfold; ~32 s per final frame on 4 cores).
+- Minimal overlay (Caleb, Dec 21 2026: earlier videos felt too crowded): scenes can set `minimal: True` (title only in
+  the intro), use `kicker` beats (2-5 words, no box) and `readouts` (big live numbers) instead of caption boxes.
+  Prefer this for new scenes, plus a camera that zooms in/out and slow motion at the key moment.
 
 ## Why the old Blender pipeline failed (Dec 19, 2026)
 - The "26-minute hang": Blender 4.0 reset the video container to MKV when the output format was set, so the
@@ -63,6 +68,6 @@ still work).
   too heavy, then the generated script crashed on an RGBA 5-tuple.
 
 ## Scene ideas queue (build with verified physics)
-Golden-angle sunflower (137.5° vs 137°), Earth–Venus
+Earth–Venus
 pentagram, Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
 prism dispersion, Möbius strip, brachistochrone race.
