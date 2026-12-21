@@ -13,7 +13,9 @@ still work).
 - On-screen text stays below 275 px from the top (Dynamic Island) and above 265 px from the bottom (TikTok UI).
 - Must run reliably on GPU-less GitHub runners. Test before pushing: `python -m py_compile`, a preview
   render, and look at the frames.
-- Discord: video, then the caption as its own message.
+- Discord: video, then the caption as its own message. Webhooks only take ~10 MB, so `send_discord.py` posts a
+  two-pass ~9 MB preview plus a link to the full-quality MP4 attached to a GitHub release (`stem-<run id>`).
+  `resend-stem.yml` re-delivers a finished run's video by run ID without re-rendering.
 
 ## How it works
 - Blender comes from PyPI (`pip install bpy==4.5.18`, Python 3.11). No Blender binary, xvfb or OpenGL needed,
@@ -44,7 +46,8 @@ still work).
 - Frames are JPEG q95 (~0.15 MB vs 1.8 MB PNG).
 - `.github/workflows/daily-stem.yml`: plan job → 20 parallel render jobs → finish job (Discord + history
   commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC, only when the repo is public. Manual inputs: scene, parts.
-- Render settings for 2-core runners: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
+- Render settings (public repo = 4-core runners, ~28 s per frame; a 64 s video ≈ 18 runner-hours, free, ~70 min
+  wall time with 20 jobs). Settings: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
   On 2-core private runners that measured ~70 s per 1080x1920 frame: the first sample (Dec 20, 2026) used 12
   jobs of 28–50 min, ~490 runner-minutes in all, and took ~55 min end to end. Public repos get free Actions minutes and
   4-core runners; the owner chose to make it public (they flip it in GitHub settings; Claude can't). Never commit keys: everything secret stays in GitHub
