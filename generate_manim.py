@@ -28,7 +28,6 @@ OUT = ROOT / "output"
 FRAMES = OUT / "frames"
 PLAN = OUT / "plan.json"
 HISTORY = ROOT / "history.json"
-WATERMARK = os.environ.get("WATERMARK_TEXT") or ""
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
 W, H = 1080, 1920
 TOP_SAFE, BOTTOM_SAFE = 275, 265  # Dynamic Island / TikTok UI clearance (px)

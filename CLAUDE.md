@@ -9,7 +9,9 @@ still work).
 
 ## Standing rules
 - Runtime LLM is Gemini (`GEMINI_API_KEY`). Don't switch providers unless the owner asks.
-- Secrets in GitHub: GEMINI_API_KEY, DISCORD_WEBHOOK_URL, optional WATERMARK_TEXT. Never ask for keys in chat.
+- Secrets in GitHub: GEMINI_API_KEY, DISCORD_WEBHOOK_URL. Never ask for keys in chat.
+- Channel: **Visual Universe**, handle **@visual..universe** (two dots). explainer.py draws it as a small watermark above
+  the bottom safe area; repo variable WATERMARK_TEXT overrides it (the old WATERMARK_TEXT secret is no longer read).
 - On-screen text stays below 275 px from the top (Dynamic Island) and above 265 px from the bottom (TikTok UI).
 - Must run reliably on GPU-less GitHub runners. Test before pushing: `python -m py_compile`, a preview
   render, and look at the frames.
@@ -54,7 +56,12 @@ still work).
   secrets.
 - Local test: `RENDER_QUALITY=preview python generate_manim.py plan --scene X` then `... stills --times 2,8,30`.
 - Scenes so far: pendulum_wave (60 s cycle, 30-44 swings, 99-46 cm, 4/3/2 groups at 1/4, 1/3, 1/2),
-  lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout).
+  lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout),
+  sunflower_spiral (Vogel model, ~1,100 seeds as one Geometry Nodes object; angle sweeps 90 -> 120 -> 135 -> 137 -> 137.5,
+  then the 34 and 55 spirals light up and petals unfold; ~32 s per final frame on 4 cores).
+- Minimal overlay (Caleb, Dec 21 2026: earlier videos felt too crowded): scenes can set `minimal: True` (title only in
+  the intro), use `kicker` beats (2-5 words, no box) and `readouts` (big live numbers) instead of caption boxes.
+  Prefer this for new scenes, plus a camera that zooms in/out and slow motion at the key moment.
 
 ## Why the old Blender pipeline failed (Dec 19, 2026)
 - The "26-minute hang": Blender 4.0 reset the video container to MKV when the output format was set, so the
@@ -63,6 +70,6 @@ still work).
   too heavy, then the generated script crashed on an RGBA 5-tuple.
 
 ## Scene ideas queue (build with verified physics)
-Golden-angle sunflower (137.5° vs 137°), Earth–Venus
+Earth–Venus
 pentagram, Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
 prism dispersion, Möbius strip, brachistochrone race.

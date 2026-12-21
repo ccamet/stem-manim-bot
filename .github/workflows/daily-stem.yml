@@ -126,7 +126,7 @@ jobs:
           merge-multiple: true
       - name: Titles, equation, music, encode (renders any missing frames)
         env:
-          WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
+          WATERMARK_TEXT: ${{ vars.WATERMARK_TEXT }}
         run: python -u generate_manim.py finish
       - uses: actions/upload-artifact@v4
         with:
