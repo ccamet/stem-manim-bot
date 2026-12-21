@@ -58,7 +58,11 @@ still work).
 - Scenes so far: pendulum_wave (60 s cycle, 30-44 swings, 99-46 cm, 4/3/2 groups at 1/4, 1/3, 1/2),
   lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout),
   sunflower_spiral (Vogel model, ~1,100 seeds as one Geometry Nodes object; angle sweeps 90 -> 120 -> 135 -> 137 -> 137.5,
-  then the 34 and 55 spirals light up and petals unfold; ~32 s per final frame on 4 cores).
+  then the 34 and 55 spirals light up and petals unfold; ~32 s per final frame on 4 cores),
+  venus_pentagram (Earth-Venus line every 4 days for 8 years -> 5-petal rose; 5 meetings join into a pentagram;
+  NASA textures in assets/textures, lines are one Geometry Nodes object; ~25 s per final frame).
+- Assets: only public-domain / CC0 (NASA 3D Resources via raw.githubusercontent.com, Poly Haven). List each in
+  assets/CREDITS.md. Poly Haven hosts aren't on the Claude sandbox allowlist, but GitHub runners can reach them.
 - Minimal overlay (Caleb, Dec 21 2026: earlier videos felt too crowded): scenes can set `minimal: True` (title only in
   the intro), use `kicker` beats (2-5 words, no box) and `readouts` (big live numbers) instead of caption boxes.
   Prefer this for new scenes, plus a camera that zooms in/out and slow motion at the key moment.
@@ -70,6 +74,5 @@ still work).
   too heavy, then the generated script crashed on an RGBA 5-tuple.
 
 ## Scene ideas queue (build with verified physics)
-Earth–Venus
-pentagram, Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
+Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
 prism dispersion, Möbius strip, brachistochrone race.
