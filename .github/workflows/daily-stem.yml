@@ -1,10 +1,10 @@
 name: STEM 3D Video
 
-# Weekly by default (Saturday 10:17 AM ET). Each video is ~280 runner-minutes on 2-core private runners,
-# split across parallel jobs so it finishes in ~30 minutes. Run it by hand any time from the Actions tab.
+# Tue/Thu/Sat at 10:17 AM ET. The repo is public, so Actions minutes are free; frames are split across
+# parallel jobs so a video finishes in ~20-30 minutes. Run it by hand any time from the Actions tab.
 on:
   schedule:
-    - cron: "17 15 * * 6"
+    - cron: "17 15 * * 2,4,6"
   workflow_dispatch:
     inputs:
       scene:
