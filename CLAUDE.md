@@ -38,7 +38,8 @@ posted Tue/Thu/Sat when the repo is public, Saturdays only while it is private.
 - `.github/workflows/daily-stem.yml`: plan job → 12 parallel render jobs → finish job (Discord + history
   commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC; the Tue/Thu runs skip themselves while the repo is private. Manual inputs: scene, parts.
 - Render settings for 2-core runners: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
-  That is about 50 s per 1080x1920 frame (12 s at 24 fps = 288 frames ≈ 280 runner-minutes). Public repos get free Actions minutes and
+  On 2-core private runners that measured ~70 s per 1080x1920 frame: the first sample (Dec 20, 2026) used 12
+  jobs of 28–50 min, ~420 runner-minutes, and took ~55 min end to end. Public repos get free Actions minutes and
   4-core runners; the owner chose to make it public (they flip it in GitHub settings; Claude can't). Never commit keys: everything secret stays in GitHub
   secrets.
 - Local test: `RENDER_QUALITY=preview python generate_manim.py all --scene pendulum_wave --seconds 2`.

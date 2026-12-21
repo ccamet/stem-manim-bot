@@ -1,7 +1,7 @@
 name: STEM 3D Video
 
 # 10:17 AM ET on Tue/Thu/Sat while the repo is public (free Actions minutes). While it is private, only the
-# Saturday run happens (~280 runner-minutes per video on 2-core runners). Frames are split across parallel
+# Saturday run happens (~420 runner-minutes per video on 2-core runners). Frames are split across parallel
 # jobs so a video finishes in ~20-30 minutes. Run it by hand any time from the Actions tab.
 on:
   schedule:
