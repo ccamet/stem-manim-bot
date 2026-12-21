@@ -1,12 +1,11 @@
 name: STEM 3D Video
 
-# 10:17 AM ET on Tue/Thu/Sat while the repo is public (free Actions minutes). While it is private, only the
-# Saturday run happens (~420 runner-minutes per video on 2-core runners). Frames are split across parallel
+# 10:17 AM ET on Tue/Thu/Sat once the repo is public (free Actions minutes). While it is private, scheduled
+# runs skip themselves: one video is ~490 runner-minutes on 2-core private runners. Manual runs always work. Frames are split across parallel
 # jobs so a video finishes in ~20-30 minutes. Run it by hand any time from the Actions tab.
 on:
   schedule:
-    - cron: "17 15 * * 6"
-    - cron: "17 15 * * 2,4"
+    - cron: "17 15 * * 2,4,6"
   workflow_dispatch:
     inputs:
       scene:
@@ -30,7 +29,7 @@ env:
 
 jobs:
   plan:
-    if: github.event_name != 'schedule' || github.event.schedule == '17 15 * * 6' || !github.event.repository.private
+    if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
