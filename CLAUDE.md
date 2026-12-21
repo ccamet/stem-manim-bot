@@ -1,6 +1,8 @@
 # stem-manim-bot: notes for Claude
 
-Voiceless, high-quality 3D STEM shorts (science, math, space, physics) for all ages: 9:16, 1080x1920. The repo
+Voiceless, high-quality 3D STEM shorts (science, math, space, physics) for all ages: 9:16, 1080x1920.
+Each video is a ~64 s visual lesson (over 60 s for TikTok monetization): on-screen captions explain each step,
+labels follow objects, badges mark key moments, graphs draw live, and the camera cuts between angles. The repo
 name says "manim", but it renders with **Blender 4.5 LTS + Cycles**. Quality matters more than volume; videos are
 posted Tue/Thu/Sat once the repo is public; while it is private, scheduled runs skip themselves (manual runs
 still work).
@@ -25,25 +27,31 @@ still work).
 - `scenes/`: hand-built, tested scenes. Each module has `META` (id, style, mood, equation in mathtext, facts,
   default text, variants, loop) and `build(params)`, which returns frames, fps, numbers and summary.
   Add new scenes here.
+- `explainer.py`: draws the lesson on every frame (title, captions, badges, equation card, tracked labels,
+  progress timeline, live graph). Scenes return `beats`, `labels`, `timeline`, `graph`, `track` in build()'s info;
+  the plan step exports tracked screen positions to output/tracks.json.
 - `generate_manim.py`:
   - `plan`: picks the least-recently-used scene and a variant, builds a preview frame in a child process, and
     has Gemini write title/hook/payoff/caption. Numbers are checked against the scene's facts, with a
     template fallback.
   - `render --part K --parts N`: renders every Nth frame.
-  - `finish`: renders any missing frames, then adds overlays (title + hook with a top scrim, an equation card
-    via matplotlib mathtext, a payoff line, a watermark) and the procedural music from `audio_engine.py`.
-    Encodes x264 CRF 16.
+  - `finish`: renders any missing frames, composes the lesson with explainer.py (multiprocessing) and streams
+    to ffmpeg (x264 CRF 17) with procedural music + a chime on each beat from `audio_engine.py`.
+  - `stills --times 2,8,15`: renders and composes just those moments (check layouts before a full run).
   - Optional self-healing Gemini-written scenes: repo variable `CUSTOM_SCENE_RATE` (0–1, default 0). Each is
     compiled, built and test-rendered in a subprocess, errors are fed back up to 3 times, and it falls back to
     the library.
-- `.github/workflows/daily-stem.yml`: plan job → 12 parallel render jobs → finish job (Discord + history
+- Frames are JPEG q95 (~0.15 MB vs 1.8 MB PNG).
+- `.github/workflows/daily-stem.yml`: plan job → 20 parallel render jobs → finish job (Discord + history
   commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC, only when the repo is public. Manual inputs: scene, parts.
 - Render settings for 2-core runners: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
   On 2-core private runners that measured ~70 s per 1080x1920 frame: the first sample (Dec 20, 2026) used 12
   jobs of 28–50 min, ~490 runner-minutes in all, and took ~55 min end to end. Public repos get free Actions minutes and
   4-core runners; the owner chose to make it public (they flip it in GitHub settings; Claude can't). Never commit keys: everything secret stays in GitHub
   secrets.
-- Local test: `RENDER_QUALITY=preview python generate_manim.py all --scene pendulum_wave --seconds 2`.
+- Local test: `RENDER_QUALITY=preview python generate_manim.py plan --scene X` then `... stills --times 2,8,30`.
+- Scenes so far: pendulum_wave (60 s cycle, 30-44 swings, 99-46 cm, 4/3/2 groups at 1/4, 1/3, 1/2),
+  lorenz_chaos (2 dots 0.001 apart, split ~39 s, x-position graph + gap readout).
 
 ## Why the old Blender pipeline failed (Dec 19, 2026)
 - The "26-minute hang": Blender 4.0 reset the video container to MKV when the output format was set, so the
@@ -52,6 +60,6 @@ still work).
   too heavy, then the generated script crashed on an RGBA 5-tuple.
 
 ## Scene ideas queue (build with verified physics)
-Lorenz attractor (two nearly identical starts diverging), golden-angle sunflower (137.5° vs 137°), Earth–Venus
+Golden-angle sunflower (137.5° vs 137°), Earth–Venus
 pentagram, Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
 prism dispersion, Möbius strip, brachistochrone race.

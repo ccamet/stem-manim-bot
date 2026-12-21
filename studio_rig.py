@@ -149,10 +149,10 @@ def setup_studio(style="studio", fps=30, duration_sec=12.0, quality=None, motion
             pass
     scene.view_settings.exposure = exposure
 
-    scene.render.image_settings.file_format = "PNG"
+    # JPEG q95 frames: visually lossless before the x264 encode, ~10x smaller than PNG (1,500+ frames per video)
+    scene.render.image_settings.file_format = "JPEG"
     scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.color_depth = "8"
-    scene.render.image_settings.compression = 15
+    scene.render.image_settings.quality = 95
 
     world = bpy.data.worlds.new("StudioWorld")
     scene.world = world
@@ -710,12 +710,12 @@ def scene_stats():
 
 
 def render_frames(out_dir, frames, log=print):
-    """Render the given frame numbers as PNGs (skips ones already on disk)."""
+    """Render the given frame numbers as JPEGs (skips ones already on disk)."""
     scene = bpy.context.scene
     os.makedirs(out_dir, exist_ok=True)
     times = []
     for i, f in enumerate(frames):
-        path = os.path.join(out_dir, f"{f:04d}.png")
+        path = os.path.join(out_dir, f"{f:04d}.jpg")
         if os.path.exists(path) and os.path.getsize(path) > 1000:
             continue
         t0 = time.monotonic()
@@ -730,6 +730,44 @@ def render_frames(out_dir, frames, log=print):
             left = (len(frames) - i - 1) * avg
             log(f"  frame {f} ({i + 1}/{len(frames)}) {times[-1]:.1f}s, avg {avg:.1f}s, ~{left / 60:.1f} min left")
     return times
+
+
+def set_shots(shots):
+    """Camera cuts. shots = [(start_frame, camera_object), ...]; switches scene.camera on every frame."""
+    shots = sorted(shots, key=lambda s: s[0])
+
+    def hook(f):
+        cam = shots[0][1]
+        for start, c in shots:
+            if f >= start:
+                cam = c
+        bpy.context.scene.camera = cam
+
+    FRAME_HOOKS.append(hook)
+    hook(1)
+
+
+def seconds(t):
+    """Seconds -> frame number (frame 1 = t 0)."""
+    return 1 + int(round(t * bpy.context.scene.render.fps))
+
+
+def track_positions(names, frames):
+    """Screen positions (1080x1920 px) of objects on each frame, for labels drawn in the finish step."""
+    from bpy_extras.object_utils import world_to_camera_view
+    scene = bpy.context.scene
+    out = {n: [] for n in names}
+    for f in frames:
+        scene.frame_set(f)
+        for hook in FRAME_HOOKS:
+            hook(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        cam = scene.camera.evaluated_get(dg)
+        for n in names:
+            ob = bpy.data.objects[n].evaluated_get(dg)
+            p = world_to_camera_view(scene, cam, ob.matrix_world.translation)
+            out[n].append([round(p.x * WIDTH, 1), round((1.0 - p.y) * HEIGHT, 1), round(p.z, 2)])
+    return out
 
 
 def render_output(output_mp4="output/raw_3d.mp4"):

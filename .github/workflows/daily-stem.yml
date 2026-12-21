@@ -1,7 +1,7 @@
 name: STEM 3D Video
 
 # 10:17 AM ET on Tue/Thu/Sat once the repo is public (free Actions minutes). While it is private, scheduled
-# runs skip themselves: one video is ~490 runner-minutes on 2-core private runners. Manual runs always work. Frames are split across parallel
+# runs skip themselves (a ~64 s video is ~1,500 frames). Manual runs always work. Frames are split across parallel
 # jobs so a video finishes in ~20-30 minutes. Run it by hand any time from the Actions tab.
 on:
   schedule:
@@ -15,7 +15,7 @@ on:
       parts:
         description: "Parallel render jobs"
         required: false
-        default: "12"
+        default: "20"
 
 permissions:
   contents: write
@@ -53,7 +53,7 @@ jobs:
         run: python -u generate_manim.py plan
       - id: parts
         run: |
-          N="${{ github.event.inputs.parts }}"; N="${N:-12}"
+          N="${{ github.event.inputs.parts }}"; N="${N:-20}"
           echo "parts=$N" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python -c "import json;print(json.dumps(list(range($N))))")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -61,13 +61,14 @@ jobs:
           name: plan
           path: |
             output/plan.json
+            output/tracks.json
             output/preview/
           retention-days: 7
 
   render:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +88,9 @@ jobs:
           name: plan
           path: output
       - name: Render frames
-        run: python -u generate_manim.py render --part ${{ matrix.part }} --parts ${{ needs.plan.outputs.parts }}
+        run: |
+          echo "CPU cores: $(nproc)"
+          python -u generate_manim.py render --part ${{ matrix.part }} --parts ${{ needs.plan.outputs.parts }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

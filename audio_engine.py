@@ -72,7 +72,7 @@ def _add_pluck(
     right[mask] += sig * r_gain
 
 
-def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "deep_space") -> None:
+def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "deep_space", accents=None) -> None:
     n = int(SR * duration_sec)
     t = np.linspace(0.0, duration_sec, n, endpoint=False)
     left = np.zeros(n, dtype=np.float64)
@@ -163,6 +163,13 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         swell = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / d)
         left += wind * swell * 0.055
         right += np.roll(wind, 900) * swell * 0.055
+
+    # soft glass chimes on each on-screen beat, so text changes land with a sound
+    for i, st in enumerate(accents or []):
+        if 0.0 <= st < d - 0.3:
+            base = [1046.50, 1174.66, 1318.51, 1567.98][i % 4]
+            _add_pluck(left, right, t, st, base, amp=0.075, decay=0.9, pan=(-0.25 if i % 2 else 0.25))
+            _add_pluck(left, right, t, st + 0.06, base * 1.5, amp=0.035, decay=0.6, pan=0.0)
 
     master_env = _env_pad(t, 0.0, d, fade=0.55)
     left *= master_env

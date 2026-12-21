@@ -132,7 +132,7 @@ def gemini_text(meta, info, history):
             "write must appear in the FACTS.\n"
             "- title: 4-7 words, a curiosity hook in Title Case (e.g. 'Why Pendulums Turn Into a Snake').\n"
             "- hook: 3-6 words, ALL CAPS, tells the viewer what to watch for (e.g. 'WAIT FOR THEM TO LINE UP').\n"
-            "- payoff: 4-9 words shown near the end that explains the trick in plain words.\n"
+            "- payoff: 4-9 words that sum up the lesson in plain words.\n"
             "- caption: 1-2 fun sentences explaining the science + exactly 4 hashtags."
         )
         prompt = (
@@ -312,11 +312,16 @@ def step_plan(forced_scene=None, seconds=None):
         plan["quality"] = "preview"
         info = g.build_from_plan(plan)
         info["stats"] = studio_rig.scene_stats()
+        names = info.get("track") or []
+        if names:
+            frames = list(range(1, info["frames"] + 1))
+            tracks = studio_rig.track_positions(names, frames)
+            open({str(OUT / 'tracks.json')!r}, "w").write(json.dumps(tracks))
         f = int(bpy.context.scene.frame_end * 0.45)
         studio_rig.render_frames({str(OUT / 'preview')!r}, [f])
         print("INFO=" + json.dumps(info))
     """), encoding="utf-8")
-    r = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=900)
+    r = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=1800)
     line = [ln for ln in r.stdout.splitlines() if ln.startswith("INFO=")]
     if r.returncode != 0 or not line:
         log((r.stderr or r.stdout)[-3000:])
@@ -348,135 +353,10 @@ def step_render(part, parts):
 
 def missing_frames(total):
     return [f for f in range(1, total + 1)
-            if not (FRAMES / f"{f:04d}.png").exists() or (FRAMES / f"{f:04d}.png").stat().st_size < 1000]
+            if not (FRAMES / f"{f:04d}.jpg").exists() or (FRAMES / f"{f:04d}.jpg").stat().st_size < 1000]
 
 
 # ------------------------------------------------------------------ finishing
-FONT_DIRS = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter", str(ROOT / "assets" / "fonts")]
-
-
-def font(names, size):
-    from PIL import ImageFont
-    for d in FONT_DIRS:
-        for n in names:
-            p = Path(d) / n
-            if p.exists():
-                return ImageFont.truetype(str(p), size)
-    for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",):
-        if Path(p).exists():
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default()
-
-
-def _fit_lines(draw, text, fnt, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w_ in words:
-        trial = (cur + " " + w_).strip()
-        if draw.textlength(trial, font=fnt) <= max_w or not cur:
-            cur = trial
-        else:
-            lines.append(cur)
-            cur = w_
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-def make_overlays(plan, tmp):
-    """Transparent 1080x1920 PNG layers: top scrim + title/hook, equation card, payoff line, watermark."""
-    from PIL import Image, ImageDraw, ImageFilter
-    text = plan["text"]
-    tmp.mkdir(parents=True, exist_ok=True)
-
-    # 1) top scrim + title + hook (whole video)
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    scrim = Image.new("L", (1, 760))
-    for y in range(760):
-        scrim.putpixel((0, y), int(175 * (1 - y / 760) ** 1.6))
-    im.paste(Image.new("RGBA", (W, 760), (2, 4, 10, 255)), (0, 0), scrim.resize((W, 760)))
-    d = ImageDraw.Draw(im)
-    tfont = font(["InterDisplay-Black.otf", "Inter-Black.otf"], 78)
-    lines = _fit_lines(d, text["title"], tfont, W - 140)
-    if len(lines) > 2:
-        tfont = font(["InterDisplay-Black.otf", "Inter-Black.otf"], 64)
-        lines = _fit_lines(d, text["title"], tfont, W - 120)
-    y = TOP_SAFE + 30
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    for ln in lines:
-        tw = d.textlength(ln, font=tfont)
-        sd.text(((W - tw) / 2, y + 6), ln, font=tfont, fill=(0, 0, 0, 200))
-        d.text(((W - tw) / 2, y), ln, font=tfont, fill=(255, 255, 255, 250))
-        y += int(tfont.size * 1.12)
-    hfont = font(["InterDisplay-Bold.otf", "Inter-Bold.otf"], 36)
-    hook = text["hook"].upper()
-    tw = d.textlength(hook, font=hfont)
-    y += 14
-    d.rounded_rectangle(((W - tw) / 2 - 26, y - 10, (W + tw) / 2 + 26, y + 52), radius=30,
-                        fill=(56, 189, 248, 38), outline=(56, 189, 248, 150), width=2)
-    d.text(((W - tw) / 2, y), hook, font=hfont, fill=(186, 230, 253, 255))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(8))
-    title_png = tmp / "title.png"
-    Image.alpha_composite(shadow, im).save(title_png)
-
-    # 2) equation card (rendered with matplotlib mathtext, no LaTeX needed)
-    eq_png = None
-    eq = (plan.get("meta") or {}).get("equation")
-    if eq:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        matplotlib.rcParams["mathtext.fontset"] = "stix"
-        fig = plt.figure(figsize=(8, 1.6), dpi=150)
-        fig.patch.set_alpha(0)
-        fig.text(0.5, 0.5, eq, fontsize=44, color="white", ha="center", va="center")
-        raw = tmp / "eq_raw.png"
-        fig.savefig(raw, transparent=True, bbox_inches="tight", pad_inches=0.08)
-        plt.close(fig)
-        eqim = Image.open(raw).convert("RGBA")
-        scale = min(1.0, 760 / eqim.width, 150 / eqim.height)
-        eqim = eqim.resize((int(eqim.width * scale), int(eqim.height * scale)), Image.LANCZOS)
-        card = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        cd = ImageDraw.Draw(card)
-        cw, ch = eqim.width + 90, eqim.height + 60
-        cx, cy = (W - cw) // 2, H - BOTTOM_SAFE - 150 - ch
-        cd.rounded_rectangle((cx, cy, cx + cw, cy + ch), radius=28, fill=(6, 10, 22, 170),
-                             outline=(255, 255, 255, 60), width=2)
-        card.alpha_composite(eqim, (cx + 45, cy + 30))
-        eq_png = tmp / "equation.png"
-        card.save(eq_png)
-
-    # 3) payoff line (last part of the video)
-    pay_png = None
-    if text.get("payoff"):
-        pim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        pd = ImageDraw.Draw(pim)
-        pfont = font(["InterDisplay-Bold.otf", "Inter-Bold.otf"], 50)
-        plines = _fit_lines(pd, text["payoff"], pfont, W - 160)[:2]
-        yy = H - BOTTOM_SAFE - 150 - len(plines) * 62
-        box_w = max(pd.textlength(l, font=pfont) for l in plines) + 70
-        pd.rounded_rectangle(((W - box_w) / 2, yy - 24, (W + box_w) / 2, yy + len(plines) * 62 + 14),
-                             radius=30, fill=(6, 10, 22, 180))
-        for ln in plines:
-            tw = pd.textlength(ln, font=pfont)
-            pd.text(((W - tw) / 2, yy), ln, font=pfont, fill=(255, 255, 255, 255))
-            yy += 62
-        pay_png = tmp / "payoff.png"
-        pim.save(pay_png)
-
-    # 4) watermark
-    wm_png = None
-    if WATERMARK:
-        wim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        wd = ImageDraw.Draw(wim)
-        wfont = font(["Inter-SemiBold.otf", "Inter-Bold.otf"], 30)
-        tw = wd.textlength(WATERMARK, font=wfont)
-        wd.text(((W - tw) / 2, H - BOTTOM_SAFE - 52), WATERMARK, font=wfont, fill=(255, 255, 255, 150))
-        wm_png = tmp / "watermark.png"
-        wim.save(wm_png)
-    return title_png, eq_png, pay_png, wm_png
-
-
 def step_finish():
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
     info = plan["info"]
@@ -490,55 +370,64 @@ def step_finish():
         import studio_rig
         studio_rig.render_frames(str(FRAMES), miss, log=log)
     dur = total / fps
-    tmp = OUT / "overlays"
-    title_png, eq_png, pay_png, wm_png = make_overlays(plan, tmp)
 
     sys.path.insert(0, str(ROOT))
     from audio_engine import generate_soundtrack
     wav = OUT / "bgm.wav"
-    generate_soundtrack(str(wav), duration_sec=dur, mood=(plan.get("meta") or {}).get("mood", "wonder_crystal"))
+    accents = sorted({round(b["t0"], 2) for b in info.get("beats", [])})
+    generate_soundtrack(str(wav), duration_sec=dur, mood=(plan.get("meta") or {}).get("mood", "wonder_crystal"),
+                        accents=accents)
 
-    loop = bool((plan.get("meta") or {}).get("loop"))
-    inputs = ["-framerate", str(fps), "-i", str(FRAMES / "%04d.png")]
-    layers = [(title_png, 0.0, dur, 0.5, None)]
-    if eq_png:
-        layers.append((eq_png, dur * 0.22, dur * 0.62, 0.5, 0.5))
-    if pay_png:
-        layers.append((pay_png, dur * 0.66, dur, 0.5, None if loop else 0.4))
-    if wm_png:
-        layers.append((wm_png, 0.0, dur, 0.0, None))
-    fc, last = [f"[0:v]scale={W}:{H}:flags=lanczos,setsar=1[base]"], "[base]"
-    for i, (png, start, end, fin, fout) in enumerate(layers, start=1):
-        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
-        chain = f"[{i}:v]format=rgba"
-        if fin:
-            chain += f",fade=t=in:st={start:.2f}:d={fin}:alpha=1"
-        if fout:
-            chain += f",fade=t=out:st={end - fout:.2f}:d={fout}:alpha=1"
-        chain += f"[l{i}]"
-        fc.append(chain)
-        fc.append(f"{last}[l{i}]overlay=0:0:enable='between(t,{start:.2f},{end:.2f})'[v{i}]")
-        last = f"[v{i}]"
-    fc.append(f"{last}format=yuv420p[vout]")
-    a_idx = len(layers) + 1
-    inputs += ["-i", str(wav)]
+    import multiprocessing as mp
+    import explainer
     final = OUT / "stem_episode.mp4"
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
-           "-filter_complex", ";".join(fc), "-map", "[vout]", "-map", f"{a_idx}:a",
-           "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
+           "-i", str(wav), "-map", "0:v", "-map", "1:a",
+           "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final)]
-    subprocess.run(cmd, check=True)
+    ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    jobs = [(str(FRAMES / f"{f:04d}.jpg"), f - 1) for f in range(1, total + 1)]
+    t0 = time.monotonic()
+    with mp.Pool(max(1, os.cpu_count() or 1), initializer=explainer._init,
+                 initargs=(str(PLAN), str(OUT / "tracks.json"))) as pool:
+        for i, buf in enumerate(pool.imap(explainer._work, jobs, chunksize=4)):
+            ff.stdin.write(buf)
+            if (i + 1) % 240 == 0:
+                log(f"[finish] composed {i + 1}/{total} frames ({time.monotonic() - t0:.0f}s)")
+    ff.stdin.close()
+    if ff.wait() != 0:
+        raise SystemExit("ffmpeg failed")
     text = plan["text"]
     (OUT / "caption.txt").write_text(f"{text['caption']}", encoding="utf-8")
     (OUT / "title.txt").write_text(text["title"], encoding="utf-8")
     save_history({"date": dt.date.today().isoformat(), "scene": plan["scene"], "params": plan.get("params"),
                   "title": text["title"]})
-    log(f"[finish] {final} ({dur:.1f}s, {total} frames) — {text['title']}")
+    log(f"[finish] {final} ({dur:.1f}s, {total} frames) - {text['title']}")
+
+
+def preview_stills(times):
+    """Compose the lesson overlay onto already-rendered frames at the given seconds (for checking layouts)."""
+    import explainer
+    explainer._init(str(PLAN), str(OUT / "tracks.json"))
+    plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    fps = plan["info"]["fps"]
+    out = []
+    for t in times:
+        f = 1 + int(round(t * fps))
+        from PIL import Image
+        base = Image.open(FRAMES / f"{f:04d}.jpg").convert("RGB").resize((W, H))
+        im = explainer._C.frame(base, f - 1)
+        p = OUT / f"still_{t:05.1f}.jpg"
+        im.save(p, quality=90)
+        out.append(p)
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["plan", "render", "finish", "all"])
+    ap.add_argument("step", choices=["plan", "render", "finish", "all", "stills"])
+    ap.add_argument("--times", default="", help="stills: comma-separated seconds")
     ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--parts", type=int, default=1)
     ap.add_argument("--scene", default=os.environ.get("SCENE", "").strip() or None)
@@ -550,6 +439,14 @@ def main():
         step_render(a.part, a.parts)
     elif a.step == "finish":
         step_finish()
+    elif a.step == "stills":
+        ts = [float(x) for x in a.times.split(",") if x]
+        info = json.loads(PLAN.read_text(encoding="utf-8"))["info"]
+        build_from_plan(json.loads(PLAN.read_text(encoding="utf-8")))
+        import studio_rig
+        studio_rig.render_frames(str(FRAMES), [1 + int(round(t * info["fps"])) for t in ts], log=log)
+        for p in preview_stills(ts):
+            log(f"[stills] {p}")
     else:
         step_plan(a.scene, a.seconds)
         step_render(0, 1)
