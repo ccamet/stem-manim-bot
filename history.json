@@ -65,5 +65,14 @@
       "side": "right"
     },
     "title": "How Many Moons Fill the Sun?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "watch_orrery",
+    "params": {
+      "metal": "steel",
+      "side": "left"
+    },
+    "title": "Can Watch Gears Time the Planets?"
   }
 ]
