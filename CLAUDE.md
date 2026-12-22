@@ -76,6 +76,9 @@ still work).
   earth_tunnel (fall through a pole-to-pole tunnel in a cutaway Earth, motion integrated through a simplified PREM:
   gravity rises ~8% to the core boundary then fades, ~35,000 km/h at the centre, 38 min to the other side vs 42 for a
   uniform Earth (Klotz 2015); live clock + speed + gravity %; loops at the centre crossing).
+  orbit_throw (Newton's cannonball, RK4 with GM 398,600: thrown sideways from 100 km up, 3/6/7.5/7.8 km/s land
+  470/1,340/3,710/11,700 km away, 7.85 km/s = circular orbit (86 min), 9 km/s = ellipse with Earth off-centre,
+  11.1 km/s escapes; low heights drawn up to 3.1x taller (vis()) so paths clear the limb; loops on the orbit).
 - Quality bar (Caleb, Dec 22 2026, after rejecting watch_orrery as "just spinning planets"): every video needs a
   question viewers wait to see answered, something new every few seconds, and one real thing learned. Orbits must be
   true ellipses with the Sun off-centre. Better an empty posting slot than a weak video.
