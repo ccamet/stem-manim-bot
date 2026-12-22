@@ -82,6 +82,16 @@ if yt_link:
     lines.append(f"▶️ YouTube copy ({yt['handle']}), full quality: {yt_link}")
 if send is not mp4:
     lines.append("(The video below is a smaller preview of the TikTok copy so it fits in Discord.)")
+# where it's going (Caleb, Dec 22 2026): accounts from the copies' handles, plus the planned slot if known
+handles = {c["file"]: c.get("handle", "") for c in copies}
+dest = []
+if yt and handles.get("stem_youtube.mp4"):
+    dest.append(f"YouTube {handles['stem_youtube.mp4']}")
+if handles.get(mp4.name):
+    dest.append(f"TikTok {handles[mp4.name]}")
+if dest:
+    slot = os.environ.get("POST_AT", "").strip()
+    lines.append(f"📅 Posting to {' and '.join(dest)}{', ' + slot if slot else ''}. Tell Claude if you want to stop it.")
 lines.append("Caption is in the next message 👇")
 with send.open("rb") as f:
     r = requests.post(webhook, data={"content": "\n".join(lines)}, files={"file": (send.name, f, "video/mp4")},

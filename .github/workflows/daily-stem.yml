@@ -14,6 +14,10 @@ on:
         description: "Scene id (blank = next in rotation)"
         required: false
         default: ""
+      post_at:
+        description: "Planned post time for the Discord note, e.g. Wed 9 AM ET (blank = not shown)"
+        required: false
+        default: ""
       parts:
         description: "Render jobs (at most 16 run at once so other bots' jobs get through)"
         required: false
@@ -147,6 +151,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GH_TOKEN: ${{ github.token }}
+          POST_AT: ${{ github.event.inputs.post_at }}
         run: python send_discord.py
       - name: Save history so scenes rotate
         run: |
