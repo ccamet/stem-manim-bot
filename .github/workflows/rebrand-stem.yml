@@ -8,6 +8,10 @@ on:
       run_id:
         description: "Run ID of the STEM 3D Video run"
         required: true
+      post_at:
+        description: "Planned post time for the Discord note, e.g. Wed 9 AM ET (blank = not shown)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -62,5 +66,6 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GH_TOKEN: ${{ github.token }}
+          POST_AT: ${{ github.event.inputs.post_at }}
           SOURCE_RUN_ID: ${{ github.event.inputs.run_id }}
         run: python send_discord.py
