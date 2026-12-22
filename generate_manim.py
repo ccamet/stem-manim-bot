@@ -28,7 +28,7 @@ OUT = ROOT / "output"
 FRAMES = OUT / "frames"
 PLAN = OUT / "plan.json"
 HISTORY = ROOT / "history.json"
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-4-hydrogen"   # the workflow passes "" when unset
 W, H = 1080, 1920
 TOP_SAFE, BOTTOM_SAFE = 275, 265  # Dynamic Island / TikTok UI clearance (px)
 
@@ -144,14 +144,20 @@ def gemini_text(meta, info, history):
         ok_nums = allowed_numbers(meta, info)
         feedback = ""
         for attempt in range(3):
-            res = client.interactions.create(
-                model=GEMINI_MODEL,
-                system_instruction=system,
-                input=prompt + feedback,
-                response_format={"type": "text", "mime_type": "application/json",
-                                 "schema": Text.model_json_schema()},
-            )
-            t = Text.model_validate_json(res.output_text)
+            try:
+                res = client.interactions.create(
+                    model=GEMINI_MODEL,
+                    system_instruction=system,
+                    input=prompt + feedback,
+                    response_format={"type": "text", "mime_type": "application/json",
+                                     "schema": Text.model_json_schema()},
+                    timeout=120,
+                )
+                t = Text.model_validate_json(res.output_text)
+            except Exception as e:  # one bad answer shouldn't drop straight to the stock text
+                log(f"[text] attempt {attempt + 1} failed ({type(e).__name__}: {str(e)[:200]})")
+                time.sleep(3 * (attempt + 1))
+                continue
             problems = []
             if not 3 <= len(t.title.split()) <= 8:
                 problems.append("title must be 4-7 words")
@@ -162,12 +168,13 @@ def gemini_text(meta, info, history):
             bad = (numbers_in(t.title + " " + t.hook + " " + t.payoff + " " + t.caption) - ok_nums)
             if bad:
                 problems.append(f"these numbers are not in the FACTS: {sorted(bad)}")
-            if t.caption.count("#") < 3:
-                problems.append("caption needs 4 hashtags")
+            if len(re.findall(r"#\w+", t.caption)) != 4:
+                problems.append("caption needs exactly 4 hashtags")
             if not problems:
                 return {"title": t.title.strip(), "hook": t.hook.strip().upper(), "payoff": t.payoff.strip(),
                         "caption": t.caption.strip(), "source": "gemini"}
-            feedback = "\n\nYour last answer had problems: " + "; ".join(problems) + ". Fix them."
+            feedback = (f"\n\nYour last answer:\n{t.model_dump_json()}\n\nIt had problems: " + "; ".join(problems)
+                        + ". Fix them and keep the rest.")
             log(f"[text] attempt {attempt + 1} rejected: {problems}")
     except Exception as e:  # network, quota, schema
         log(f"[text] Gemini failed ({type(e).__name__}: {e}); using the scene's own text")

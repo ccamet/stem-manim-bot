@@ -50,6 +50,7 @@ jobs:
       - name: Pick scene, write text, test-render a preview frame
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           SCENE: ${{ github.event.inputs.scene }}
           CUSTOM_SCENE_RATE: ${{ vars.CUSTOM_SCENE_RATE }}
         run: python -u generate_manim.py plan
@@ -148,7 +149,9 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add history.json
           git commit -m "chore: log stem 3d episode" || exit 0
-          git pull --rebase -q && git push
+          # main may have moved during the run; retry instead of failing after the video is made
+          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done
+          exit 1
 
   alert:
     needs: [plan, render, finish]
