@@ -83,5 +83,14 @@
       "side": "left"
     },
     "title": "What If You Jumped Through Earth?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "Can You Throw a Ball Into Orbit?"
   }
 ]
