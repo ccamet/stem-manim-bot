@@ -63,6 +63,8 @@ still work).
   NASA textures in assets/textures, lines are one Geometry Nodes object; ~25 s per final frame).
   fourier_circles (hook-first, 45 s, loops: 1/3/10/100 circles draw pi, dive into the tiny circles, 3D tower; per-frame
   motion via FRAME_HOOKS; ~29 s per final frame).
+  sun_vanishes ("what if" test, hook-first, 45 s, hard cuts every 3-4 s, live clock: the Sun's last light reaches
+  Mercury 3:13, Venus 6:01, Earth 8:19, Mars 12:40; brighter sky; per-planet light gain evens out inverse-square).
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.
