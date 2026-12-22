@@ -79,6 +79,10 @@ still work).
 - Quality bar (Caleb, Dec 22 2026, after rejecting watch_orrery as "just spinning planets"): every video needs a
   question viewers wait to see answered, something new every few seconds, and one real thing learned. Orbits must be
   true ellipses with the Sun off-centre. Better an empty posting slot than a weak video.
+- Follow line + series (Caleb, Dec 22 2026, all channels): workflow inputs `series_no` ("Universe Question #N" over
+  the intro question and at the start of the caption) and `next_up` (title of the video posting next, shown ~2 s at
+  52% as "NEXT QUESTION · FOLLOW"). Both work in rebrand-stem.yml too, so a finished run can get them without
+  re-rendering. Never guilt, threats or rewards for following.
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.

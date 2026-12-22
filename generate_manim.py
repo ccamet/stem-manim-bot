@@ -424,7 +424,10 @@ def step_finish():
     if ff.wait() != 0:
         raise SystemExit("ffmpeg failed")
     text = plan["text"]
-    (OUT / "caption.txt").write_text(f"{text['caption']}", encoding="utf-8")
+    cap = text["caption"]
+    if os.environ.get("SERIES_NO", "").strip():  # numbered series (Caleb, Dec 22 2026)
+        cap = f"Universe Question #{os.environ['SERIES_NO'].strip()}: {cap}"
+    (OUT / "caption.txt").write_text(cap, encoding="utf-8")
     (OUT / "title.txt").write_text(text["title"], encoding="utf-8")
     (OUT / "copies.json").write_text(json.dumps([{"file": f, "handle": h} for f, h in copies]), encoding="utf-8")
     if os.environ.get("STEM_NO_HISTORY") != "1":

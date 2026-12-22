@@ -11,6 +11,10 @@ A scene's build() returns these in its info dict (all times in seconds):
               "highlight"?: {"value", "color"}}]  big live numbers with no box (minimal scenes)
   minimal:  true = title only during the intro (no compact title after it); "kicker" beats are short words
             with a soft shadow and no box.
+Follow line and series (Caleb, Dec 22 2026, all channels): env SERIES_NO puts "UNIVERSE QUESTION #N" over the
+intro question; env NEXT_UP ("How Do Spinning Circles Draw Pi?") shows one small line, no box, about halfway in
+("NEXT QUESTION · FOLLOW" over the title), for ~2.2 s from info["follow_t"] (default 52% of the video), centred
+on info["follow_y"] (default 740 px, under the top readouts and clear of the kickers at ~1500).
 """
 import json
 import math
@@ -197,6 +201,23 @@ class Composer:
                                                 fill=(255, 255, 255, 190)), blur=6)
             self.readouts.append((r, lab, {}))
         self.label_font = font("bold", 28)
+        self.series = None
+        if os.environ.get("SERIES_NO", "").strip():
+            sf3 = font("bold", 36)
+            self.series = self._shadowed(text_block([f"UNIVERSE QUESTION #{os.environ['SERIES_NO'].strip()}"], sf3,
+                                                    bg=None, pad=(12, 6), fill=hexrgb("#7DD3FC")), blur=8)
+        self.follow = None
+        nxt = os.environ.get("NEXT_UP", "").strip()
+        if nxt:
+            kf, tf2 = font("bold", 32), font("black", 42)
+            top = text_block(["NEXT QUESTION \u00b7 FOLLOW"], kf, bg=None, pad=(10, 2), fill=hexrgb("#7DD3FC"))
+            body = text_block(wrap(d, nxt, tf2, W - 180), tf2, bg=None, pad=(10, 2), fill=(255, 255, 255, 255))
+            im = Image.new("RGBA", (max(top.width, body.width), top.height + body.height), (0, 0, 0, 0))
+            im.alpha_composite(top, ((im.width - top.width) // 2, 0))
+            im.alpha_composite(body, ((im.width - body.width) // 2, top.height))
+            self.follow = self._shadowed(im, blur=8)
+            dur = self.info.get("frames", 0) / self.fps
+            self.follow_t = float(self.info.get("follow_t", 0.52 * dur))
 
     # ---------------------------------------------------------------- pieces
     def _scrim(self, height, top_alpha):
@@ -365,6 +386,9 @@ class Composer:
             if big_a > 0:
                 layer.alpha_composite(with_alpha(self.question, big_a),
                                       ((W - self.question.width) // 2, TOP_SAFE + 70))
+            if big_a > 0 and self.series is not None:
+                layer.alpha_composite(with_alpha(self.series, big_a),
+                                      ((W - self.series.width) // 2, TOP_SAFE + 70 - self.series.height - 4))
             big_a = 0.0
         if big_a > 0:
             layer.alpha_composite(with_alpha(self.scrim, big_a), (0, 0))
@@ -411,6 +435,11 @@ class Composer:
                 pim = im.resize((w, h), Image.BILINEAR) if abs(sc - 1) > 0.01 else im
                 cy = b.get("y", 760)
                 layer.alpha_composite(with_alpha(pim, a), ((W - w) // 2, int(cy - h / 2)))
+        if self.follow is not None:
+            a = fade(t, self.follow_t, self.follow_t + 2.2, 0.3, 0.3)
+            if a > 0:
+                y = self.info.get("follow_y", 740) - self.follow.height / 2  # under the top readouts, clear of kickers
+                layer.alpha_composite(with_alpha(self.follow, a), ((W - self.follow.width) // 2, int(y)))
         img.alpha_composite(layer)
         return img.convert("RGB")
 
