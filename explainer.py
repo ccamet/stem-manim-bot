@@ -137,6 +137,16 @@ class Composer:
         slines = wrap(d, self.text["title"], sf, W - 180)[:2]
         self.small_title = text_block(slines, sf, bg=None, pad=(8, 4))
         self.title_shadow = self.big_title.filter(ImageFilter.GaussianBlur(10))
+        # hook-first scenes ("intro": "question"): no title card, just the question over the payoff shot
+        self.question = None
+        if self.info.get("intro") == "question":
+            qf = font("black", 74)
+            q = self.text["title"].strip()
+            qlines = wrap(d, q, qf, W - 150)
+            if len(qlines) > 2:
+                qf = font("black", 62)
+                qlines = wrap(d, q, qf, W - 130)
+            self.question = self._shadowed(text_block(qlines, qf, bg=None, pad=(16, 8)), blur=14, alpha=0.95)
 
         # captions / badges / equation pre-rendered once
         self.beats = []
@@ -348,6 +358,11 @@ class Composer:
         # title: big during the intro, compact afterwards
         big_a = fade(t, -1, self.intro_end, 0.0, 0.45)
         small_a = fade(t, self.intro_end - 0.3, 1e9, 0.45, 0.0)
+        if self.question is not None:
+            if big_a > 0:
+                layer.alpha_composite(with_alpha(self.question, big_a),
+                                      ((W - self.question.width) // 2, TOP_SAFE + 70))
+            big_a = 0.0
         if big_a > 0:
             layer.alpha_composite(with_alpha(self.scrim, big_a), (0, 0))
             x = (W - self.big_title.width) // 2
