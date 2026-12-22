@@ -61,6 +61,11 @@ still work).
   then the 34 and 55 spirals light up and petals unfold; ~32 s per final frame on 4 cores),
   venus_pentagram (Earth-Venus line every 4 days for 8 years -> 5-petal rose; 5 meetings join into a pentagram;
   NASA textures in assets/textures, lines are one Geometry Nodes object; ~25 s per final frame).
+  fourier_circles (hook-first, 45 s, loops: 1/3/10/100 circles draw pi, dive into the tiny circles, 3D tower; per-frame
+  motion via FRAME_HOOKS; ~29 s per final frame).
+- Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
+  title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
+  ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.
 - Assets: only public-domain / CC0 (NASA 3D Resources via raw.githubusercontent.com, Poly Haven). List each in
   assets/CREDITS.md. Poly Haven hosts aren't on the Claude sandbox allowlist, but GitHub runners can reach them.
 - Minimal overlay (Caleb, Dec 21 2026: earlier videos felt too crowded): scenes can set `minimal: True` (title only in
@@ -74,5 +79,5 @@ still work).
   too heavy, then the generated script crashed on an RGBA 5-tuple.
 
 ## Scene ideas queue (build with verified physics)
-Kepler's equal areas, tesseract rotation, Fourier epicycles, two-source wave interference,
+Kepler's equal areas, tesseract rotation, two-source wave interference,
 prism dispersion, Möbius strip, brachistochrone race.

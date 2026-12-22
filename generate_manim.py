@@ -134,6 +134,12 @@ def gemini_text(meta, info, history):
             "- payoff: 4-9 words that sum up the lesson in plain words.\n"
             "- caption: 1-2 fun sentences explaining the science + exactly 4 hashtags."
         )
+        question = info.get("intro") == "question"
+        if question:
+            system += ("\n- This video opens on its most striking moment with the title on screen, so the title "
+                       "must be a short QUESTION (4-7 words, ends with '?') that the video answers, e.g. "
+                       "'Can Spinning Circles Draw Anything?'. The caption's first sentence should also be a "
+                       "question.")
         prompt = (
             f"SCENE: {meta['id']}\nWHAT THE VIDEO SHOWS: {info.get('summary', '')}\n"
             f"FACTS:\n- " + "\n- ".join(meta.get("facts", [])) +
@@ -161,6 +167,8 @@ def gemini_text(meta, info, history):
             problems = []
             if not 3 <= len(t.title.split()) <= 8:
                 problems.append("title must be 4-7 words")
+            if question and not t.title.strip().endswith("?"):
+                problems.append("title must be a question ending with '?'")
             if not 2 <= len(t.hook.split()) <= 7:
                 problems.append("hook must be 3-6 words")
             if len(t.payoff.split()) > 10:
