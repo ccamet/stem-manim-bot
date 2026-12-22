@@ -10,11 +10,15 @@ still work).
 ## Standing rules
 - Runtime LLM is Gemini (`GEMINI_API_KEY`). Don't switch providers unless the owner asks.
 - Secrets in GitHub: GEMINI_API_KEY, DISCORD_WEBHOOK_URL. Never ask for keys in chat.
-- Channel: **Visual Universe**, handle **@visual..universe** (two dots). explainer.py draws it as a small watermark above
-  the bottom safe area; repo variable WATERMARK_TEXT overrides it (the old WATERMARK_TEXT secret is no longer read).
+- Channel: **Visual Universe**, handle **@visual..universe** (two dots). the watermark sits above the bottom safe area
+  (YouTube copy: @visual..universe3, see below).
 - On-screen text stays below 275 px from the top (Dynamic Island) and above 265 px from the bottom (TikTok UI).
 - Must run reliably on GPU-less GitHub runners. Test before pushing: `python -m py_compile`, a preview
   render, and look at the frames.
+- Two copies per video from one render (Caleb, Dec 22 2026): `finish` composes the overlay once without the handle
+  and ffmpeg stamps one handle per copy: `stem_episode.mp4` = TikTok @visual..universe (var WATERMARK_TEXT),
+  `stem_youtube.mp4` = YouTube @visual..universe3 (var WATERMARK_YT). Both go on the run's release, linked in Discord.
+  `rebrand-stem.yml` (input run_id) remakes both copies from a run's saved frames (kept 3 days) without re-rendering.
 - Discord: video, then the caption as its own message. Webhooks only take ~10 MB, so `send_discord.py` posts a
   two-pass ~9 MB preview plus a link to the full-quality MP4 attached to a GitHub release (`stem-<run id>`).
   `resend-stem.yml` re-delivers a finished run's video by run ID without re-rendering.
@@ -67,6 +71,8 @@ still work).
   Mercury 3:13, Venus 6:01, Earth 8:19, Mars 12:40; brighter sky; per-planet light gain evens out inverse-square).
   moons_fill_sun (doubling counter 1 -> 64 million Moons, "SUN: % FULL" label; 49 Moons = Earth; the fill is
   ~680k instanced 3D Moons via Geometry Nodes; hook = low shot over the half-full sea of Moons; ~80 s per final frame).
+  watch_orrery (45 s loop: a watch opens, each gear morphs into a planet orbit via a same-topology shape key, gears turn
+  at real periods 88/225/365/687/4,333 days, day counter to 1,461, winds back and closes into the same watch).
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.

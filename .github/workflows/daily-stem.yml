@@ -131,13 +131,17 @@ jobs:
       - name: Titles, equation, music, encode (renders any missing frames)
         env:
           WATERMARK_TEXT: ${{ vars.WATERMARK_TEXT }}
+          WATERMARK_YT: ${{ vars.WATERMARK_YT }}
         run: python -u generate_manim.py finish
       - uses: actions/upload-artifact@v4
         with:
           name: video
           path: |
             output/stem_episode.mp4
+            output/stem_youtube.mp4
+            output/copies.json
             output/caption.txt
+            output/title.txt
           retention-days: 14
       - name: Send to Discord (preview + full-quality release link)
         env:
@@ -148,10 +152,25 @@ jobs:
         run: |
           git config user.name "stem-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add history.json
-          git commit -m "chore: log stem 3d episode" || exit 0
-          # main may have moved during the run; retry instead of failing after the video is made
-          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done
+          git diff --quiet history.json && exit 0
+          # keep only this run's new entry, then re-apply it on top of the latest branch: another run may have
+          # logged its own episode meanwhile, and a rebase of two appends to the same JSON list conflicts
+          python -c "import json; json.dump(json.load(open('history.json'))[-1], open('/tmp/entry.json', 'w'))"
+          for i in 1 2 3 4; do
+            git fetch -q origin "${GITHUB_REF_NAME}" && git reset -q --hard FETCH_HEAD
+            python - <<'PY'
+          import json
+          e = json.load(open("/tmp/entry.json"))
+          h = json.load(open("history.json"))
+          if e not in h:
+              h.append(e)
+          json.dump(h, open("history.json", "w"), indent=2)
+          PY
+            git add history.json
+            git commit -q -m "chore: log stem 3d episode" || exit 0
+            git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep 5
+          done
           exit 1
 
   alert:

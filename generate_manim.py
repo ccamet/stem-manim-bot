@@ -393,13 +393,24 @@ def step_finish():
                         accents=accents)
 
     import multiprocessing as mp
+    os.environ["STEM_HANDLE_OFF"] = "1"  # compose once without the handle; each copy gets its own below
     import explainer
-    final = OUT / "stem_episode.mp4"
+    copies = watermark_copies()
+    final = OUT / copies[0][0]
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-",
-           "-i", str(wav), "-map", "0:v", "-map", "1:a",
-           "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final)]
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-i", str(wav)]
+    for _, handle in copies:
+        png = OUT / f"handle_{abs(hash(handle))}.png"
+        explainer.handle_layer(handle, str(png))
+        cmd += ["-i", str(png)]
+    n = len(copies)
+    graph = f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n)) + ";" + ";".join(
+        f"[s{i}][{i + 2}:v]overlay=format=auto[v{i}]" for i in range(n))
+    cmd += ["-filter_complex", graph]
+    for i, (fname, _) in enumerate(copies):
+        cmd += ["-map", f"[v{i}]", "-map", "1:a",
+                "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(OUT / fname)]
     ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     jobs = [(str(FRAMES / f"{f:04d}.jpg"), f - 1) for f in range(1, total + 1)]
     t0 = time.monotonic()
@@ -415,9 +426,19 @@ def step_finish():
     text = plan["text"]
     (OUT / "caption.txt").write_text(f"{text['caption']}", encoding="utf-8")
     (OUT / "title.txt").write_text(text["title"], encoding="utf-8")
-    save_history({"date": dt.date.today().isoformat(), "scene": plan["scene"], "params": plan.get("params"),
-                  "title": text["title"]})
-    log(f"[finish] {final} ({dur:.1f}s, {total} frames) - {text['title']}")
+    (OUT / "copies.json").write_text(json.dumps([{"file": f, "handle": h} for f, h in copies]), encoding="utf-8")
+    if os.environ.get("STEM_NO_HISTORY") != "1":
+        save_history({"date": dt.date.today().isoformat(), "scene": plan["scene"], "params": plan.get("params"),
+                      "title": text["title"]})
+    log(f"[finish] {', '.join(f for f, _ in copies)} ({dur:.1f}s, {total} frames) - {text['title']}")
+
+
+def watermark_copies():
+    """(file, handle) per channel. The first is stem_episode.mp4 (TikTok), which the Discord preview uses.
+    Repo variable WATERMARK_TEXT still overrides the TikTok handle; WATERMARK_YT the YouTube one."""
+    tiktok = (os.environ.get("WATERMARK_TEXT") or "@visual..universe").strip()
+    youtube = (os.environ.get("WATERMARK_YT") or "@visual..universe3").strip()
+    return [("stem_episode.mp4", tiktok), ("stem_youtube.mp4", youtube)]
 
 
 def preview_stills(times):

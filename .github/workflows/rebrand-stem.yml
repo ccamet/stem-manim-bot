@@ -1,0 +1,66 @@
+name: Make channel copies of a STEM video
+
+# Re-compose a finished run from its saved frames (no Blender re-render, ~5 min) into one copy per channel:
+# TikTok (@visual..universe) and YouTube (@visual..universe3), each with its own handle. Frames are kept 3 days.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run ID of the STEM 3D Video run"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  BPY_LIBS: libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1
+
+jobs:
+  copies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq $BPY_LIBS ffmpeg fonts-inter > /dev/null
+          pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: output
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: output/frames
+          merge-multiple: true
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Compose once, encode one copy per channel
+        env:
+          WATERMARK_TEXT: ${{ vars.WATERMARK_TEXT }}
+          WATERMARK_YT: ${{ vars.WATERMARK_YT }}
+          STEM_NO_HISTORY: "1"
+        run: python -u generate_manim.py finish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-copies
+          path: |
+            output/stem_episode.mp4
+            output/stem_youtube.mp4
+            output/copies.json
+            output/caption.txt
+          retention-days: 14
+      - name: Send to Discord (both copies on the original run's release)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.inputs.run_id }}
+        run: python send_discord.py

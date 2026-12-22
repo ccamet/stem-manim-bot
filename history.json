@@ -56,5 +56,14 @@
       "orbit": "right"
     },
     "title": "What If the Sun Suddenly Vanished?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "moons_fill_sun",
+    "params": {
+      "glow": "orange",
+      "side": "right"
+    },
+    "title": "How Many Moons Fill the Sun?"
   }
 ]
