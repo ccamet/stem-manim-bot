@@ -73,8 +73,16 @@ still work).
   ~680k instanced 3D Moons via Geometry Nodes; hook = low shot over the half-full sea of Moons; ~80 s per final frame).
   watch_orrery (45 s loop: a watch opens, each gear morphs into a planet orbit via a same-topology shape key, gears turn
   at real periods 88/225/365/687/4,333 days, day counter to 1,461, winds back and closes into the same watch).
-  earth_tunnel (fall through a pole-to-pole tunnel in a cutaway Earth: 42 min to the other side, 28,400 km/h at the
-  centre, falls back; loops at the centre crossing; cut faces coloured by radius from one boolean wedge).
+  earth_tunnel (fall through a pole-to-pole tunnel in a cutaway Earth, motion integrated through a simplified PREM:
+  gravity rises ~8% to the core boundary then fades, ~35,000 km/h at the centre, 38 min to the other side vs 42 for a
+  uniform Earth (Klotz 2015); live clock + speed + gravity %; loops at the centre crossing).
+- Quality bar (Caleb, Dec 22 2026, after rejecting watch_orrery as "just spinning planets"): every video needs a
+  question viewers wait to see answered, something new every few seconds, and one real thing learned. Orbits must be
+  true ellipses with the Sun off-centre. Better an empty posting slot than a weak video.
+- Follow line + series (Caleb, Dec 22 2026, all channels): workflow inputs `series_no` ("Universe Question #N" over
+  the intro question and at the start of the caption) and `next_up` (title of the video posting next, shown ~2 s at
+  52% as "NEXT QUESTION · FOLLOW"). Both work in rebrand-stem.yml too, so a finished run can get them without
+  re-rendering. Never guilt, threats or rewards for following.
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.

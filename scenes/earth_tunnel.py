@@ -1,11 +1,10 @@
 """What if you fell through the Earth? (~45 s, hook-first loop, cutaway Earth, live clock + speed).
 
-Drop into a straight tunnel from pole to pole (no air, no heat, no spin). Inside a uniform Earth, gravity
-falls off in proportion to the distance from the centre, so the fall is simple harmonic motion:
-    time to the other side = pi * sqrt(R / g) = pi * sqrt(6,371 km / 9.81 m/s^2) = 2,532 s, about 42 minutes,
-    top speed at the centre = sqrt(g R) = 7.9 km/s, about 28,400 km/h.
-(With Earth's dense core the real answer is closer to 38 minutes.) Then you fall back: a full round trip is 84
-minutes. The video ends at the centre crossing that frame 1 shows, so replays loop.
+Drop into a straight tunnel from pole to pole (no air, no heat, no spin). The motion is integrated through a
+simplified PREM model of Earth's layers (see _fall_table): gravity first rises about 8% down to the core boundary
+(2,900 km down), then fades to zero at the centre; top speed ~35,000 km/h; the other side after ~38 minutes
+(Klotz 2015: 38 min 11 s). A uniform Earth would take 42 minutes, so "the heavy core saves you 4 minutes".
+Then you fall back (round trip ~77 minutes). The video ends at the centre crossing that frame 1 shows, so it loops.
 """
 import math
 from pathlib import Path
@@ -16,8 +15,47 @@ from studio_rig import assign, link, make_emissive_material, set_linear, setup_s
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "textures"
 R = 3.0
-T_HALF = 2532.0          # seconds to the other side (uniform Earth)
-V_MAX = 28400.0          # km/h at the centre
+R_KM = 6371.0
+# Simplified PREM (Dziewonski & Anderson 1981): shells (inner km, outer km, density g/cm3 at inner, at outer).
+PREM = [(0, 1221.5, 13.09, 12.76), (1221.5, 3480, 12.17, 9.90), (3480, 3630, 5.57, 5.51), (3630, 5701, 5.51, 4.38),
+        (5701, 5971, 3.99, 3.54), (5971, 6151, 3.54, 3.37), (6151, 6346.6, 3.37, 3.37), (6346.6, 6371, 2.9, 2.6)]
+
+
+def _fall_table():
+    """Integrate the fall from the surface to the centre in the layered Earth (no air, no spin).
+    Returns rows (seconds, radius km, speed km/h, gravity as % of surface) and the time to the centre.
+    Checked: 38.4 min pole to pole (Klotz 2015 gets 38 min 11 s), gravity peaks ~1.08 g at the core boundary,
+    top speed ~35,500 km/h. The uniform-Earth textbook answer is 42 min."""
+    G, n = 6.674e-11, 4000
+    dr = R_KM * 1e3 / n
+    mass = [0.0] * (n + 1)
+
+    def rho(rk):
+        for a, b, d0, d1 in PREM:
+            if a <= rk <= b:
+                return 1000 * (d0 + (d1 - d0) * (rk - a) / (b - a))
+        return 2600.0
+    for i in range(n):
+        r = (i + 0.5) * dr
+        mass[i + 1] = mass[i] + 4 * math.pi * r * r * rho(r / 1e3) * dr
+    k = 5.972e24 / mass[-1]  # match Earth's mass (the shells are simplified)
+
+    def g(r):
+        return G * mass[min(n, int(r / dr))] * k / max(r, 1.0) ** 2
+    g0 = g(R_KM * 1e3)
+    rows, r, v, t, dt = [], R_KM * 1e3, 0.0, 0.0, 0.25
+    while r > 0:
+        rows.append((t, r / 1e3, v * 3.6, 100 * g(r) / g0))
+        v += g(r) * dt
+        r -= v * dt
+        t += dt
+    rows.append((t, 0.0, v * 3.6, 0.0))
+    return rows, t
+
+
+FALL, Q = _fall_table()          # Q = seconds from the surface to the centre (~1,150)
+T_HALF = 2 * Q                   # to the other side (~38 min)
+V_MAX = FALL[-1][2]              # km/h at the centre (~35,500)
 DUR = 45.0
 
 META = {
@@ -27,17 +65,23 @@ META = {
     "equation": "",
     "default_title": "What If You Fell Through the Earth?",
     "default_hook": "JUMP IN",
-    "default_payoff": "42 minutes to the other side, then you fall back",
-    "default_caption": ("What if you jumped into a tunnel straight through the Earth? You'd hit 28,400 km/h at the "
-                        "centre and pop up on the other side 42 minutes later, then fall right back. "
+    "default_payoff": "38 minutes to the other side, then you fall back",
+    "default_caption": ("What if you jumped into a tunnel straight through the Earth? Gravity gets stronger before it "
+                        "fades, you'd pass the centre at 35,000 km/h and reach the other side 38 minutes later, then "
+                        "fall right back. "
                         "#science #physics #earth #whatif"),
     "facts": [
         "A straight tunnel from pole to pole is about 12,742 km long (Earth's radius is 6,371 km).",
-        "Ignoring air, heat and Earth's spin, a fall through a uniform Earth takes about 42 minutes (2,532 seconds).",
-        "You would be fastest at the centre: about 7.9 km per second, or 28,400 km/h.",
-        "Gravity gets weaker as you go deeper, and is zero at the centre.",
-        "With Earth's dense core the trip is closer to 38 minutes.",
-        "You would stop at the other side and fall back: a round trip takes about 84 minutes.",
+        "Ignoring air and Earth's spin, the fall to the other side takes about 38 minutes (Klotz 2015, using the "
+        "PREM model of Earth's layers).",
+        "If Earth had the same density all the way through, it would take about 42 minutes; the dense core makes "
+        "the trip faster.",
+        "Gravity gets slightly stronger at first, about 8% stronger at the core boundary 2,900 km down, then fades "
+        "to zero at the centre.",
+        "Top speed at the centre is about 35,000 km/h (about 9.9 km per second), faster than the Space Station "
+        "(about 28,000 km/h).",
+        "The outer core is liquid iron; the inner core is about 5,200 C, about as hot as the Sun's surface.",
+        "You would stop at the other side and fall back: a round trip takes about 77 minutes.",
         "Earth image from NASA.",
     ],
     "variants": {"glow": ["cyan"], "side": ["left", "right"]},
@@ -45,8 +89,9 @@ META = {
 }
 GLOW = {"cyan": ((0.25, 0.85, 1.0), "#67E8F9"), "orange": ((1.0, 0.55, 0.15), "#FDBA74")}
 
-# story time -> fall time (seconds since the jump). Slow motion through the centre (1,266 s).
-CLOCK = [(2.4, 0.0), (5.0, 0.0), (8.0, 300.0), (12.0, 900.0), (15.0, 1160.0), (19.5, 1266.0), (23.0, 1380.0),
+# story time -> fall time in units of a uniform-Earth quarter (1,266 s), rescaled to the layered Earth's Q.
+# Slow motion through the centre.
+CLOCK = [(2.4, 0.0), (5.0, 0.0), (8.0, 300.0), (10.5, 780.0), (12.0, 900.0), (15.0, 1160.0), (19.5, 1266.0), (23.0, 1380.0),
          (27.0, 2100.0), (30.0, 2532.0), (33.0, 2600.0), (36.0, 3000.0), (40.0, 3500.0), (45.0, 3798.0)]
 
 
@@ -65,18 +110,51 @@ def piecewise(t, keys):
 
 
 def fall_time(t):
-    if t < 2.4:  # the hook: the centre crossing on the way back (3 x 1,266 s), same as the last frame
-        return 3798.0 - 1.2 + t * 0.5
-    return piecewise(t, CLOCK)
+    if t < 2.4:  # the hook: the centre crossing on the way back (3 Q), same as the last frame
+        return 3 * Q - 1.2 + t * 0.5
+    return piecewise(t, [(a, v * Q / 1266.0) for a, v in CLOCK])
+
+
+def _row(s):
+    """(radius km, speed, gravity %) at s seconds into the first quarter (surface -> centre)."""
+    s = min(max(s, 0.0), Q)
+    i = min(len(FALL) - 2, int(s / 0.25))
+    a, b = FALL[i], FALL[i + 1]
+    u = (s - a[0]) / max(1e-9, b[0] - a[0])
+    return tuple(a[j] + (b[j] - a[j]) * u for j in (1, 2, 3))
+
+
+def _quarter(s):
+    """Map any time to (seconds into a surface->centre quarter, sign of z)."""
+    p = s % (4 * Q)
+    if p < Q:
+        return p, 1.0
+    if p < 2 * Q:
+        return 2 * Q - p, -1.0
+    if p < 3 * Q:
+        return p - 2 * Q, -1.0
+    return 4 * Q - p, 1.0
 
 
 def depth_z(s):
-    """Height along the tunnel (units, +R = north pole) after s seconds of falling."""
-    return R * math.cos(math.pi * s / T_HALF)
+    q, sign = _quarter(s)
+    return sign * _row(q)[0] / R_KM * R
 
 
 def speed_kmh(s):
-    return V_MAX * abs(math.sin(math.pi * s / T_HALF))
+    return _row(_quarter(s)[0])[1]
+
+
+def gravity_pct(s):
+    return _row(_quarter(s)[0])[2]
+
+
+def story_time(fall_s):
+    """First story second at which the fall clock reaches fall_s (for timing the layer labels)."""
+    t = 2.4
+    while t < DUR and fall_time(t) < fall_s:
+        t += 0.02
+    return t
 
 
 def interior_material():
@@ -261,9 +339,9 @@ def build(params=None):
         (12.5, 15.5, shot(-20, -15, 30, 26, 6.0, 5.6, -0.2, 35)),     # half way down
         (15.5, 19.0, shot(10, 0, 6, 3, 2.2, 1.9, "pod", 40)),         # into the core
         (19.0, 23.0, shot(-30, -20, 6, 8, 2.6, 3.0, "pod", 30)),        # slow motion at the centre
-        (23.0, 27.0, shot(25, 35, -20, -18, 6.5, 6.0, -1.5, 35)),     # climbing toward the South Pole
-        (27.0, 30.0, shot(-35, -28, -6, -8, 2.0, 1.8, "pod", 35)),     # slowing down
-        (30.0, 33.0, surface(-1, 1.8, 2.1, 35)),                      # out at the South Pole
+        (23.0, 27.0, shot(35, 45, 8, 10, 11.5, 10.8, -0.3, 35)),      # wide: the short tunnel too
+        (27.0, 30.0, surface(-1, 1.8, 2.1, 35)),                      # slowing to a stop at the South Pole
+        (30.0, 33.0, shot(40, 45, -6, -4, 10.8, 10.4, -0.6, 35)),     # both arrive together
         (33.0, 37.0, shot(0, 10, 12, 10, 13.0, 12.0, 0.0, 35)),       # and back down
         (37.0, 41.0, shot(-30, -25, -10, -8, 2.0, 1.8, "pod", 35)),   # through the mantle again
         (41.0, 45.0, shot(-12, 0, 14, 10, 11.8, 10.4, 0.0, 35)),         # back to frame 1
@@ -311,32 +389,45 @@ def build(params=None):
         t = (f - 1) / fps / k_t
         s = fall_time(t)
         clock.append(f"{int(s // 60)}:{int(s % 60):02d}")
-        speed.append(f"{int(round(speed_kmh(s) / 100.0) * 100):,} KM/H")
+        g = gravity_pct(s) if not (2.4 <= t < 5.0) else 100.0
+        speed.append(f"{int(round(speed_kmh(s) / 100.0) * 100):,} KM/H  ·  GRAVITY {g:.0f}%")
+    def _t_at(r_km):  # fall seconds when you reach radius r_km on the way down
+        for row in FALL:
+            if row[1] <= r_km:
+                return row[0]
+        return Q
+    t_cmb, t_ic = story_time(_t_at(3480.0)), story_time(_t_at(1221.5))
     beats = [
         {"t0": T(2.6), "t1": T(5.4), "style": "kicker", "text": "JUMP IN AT THE NORTH POLE", "y": 1500},
-        {"t0": T(5.8), "t1": T(8.8), "style": "kicker", "text": "12,742 KM STRAIGHT DOWN", "y": 1500},
-        {"t0": T(9.2), "t1": T(12.3), "style": "kicker", "text": "GRAVITY GETS WEAKER AS YOU SINK", "y": 1500},
-        {"t0": T(15.7), "t1": T(18.8), "style": "kicker", "text": "BUT YOU KEEP SPEEDING UP", "y": 1500},
-        {"t0": T(19.4), "t1": T(22.8), "style": "badge", "text": "28,400 KM/H", "sub": "Fastest at the centre",
+        {"t0": T(5.8), "t1": T(8.6), "style": "kicker", "text": "12,742 KM STRAIGHT DOWN", "y": 1500},
+        {"t0": T(8.8), "t1": T(t_cmb + 0.4), "style": "kicker", "text": "WAIT... GRAVITY GETS STRONGER?", "y": 1500,
+         "color": glow_hex},
+        {"t0": T(t_cmb + 0.6), "t1": T(t_ic - 0.2), "style": "kicker", "text": "OUTER CORE: LIQUID IRON", "y": 1500,
+         "color": "#FDBA74"},
+        {"t0": T(t_ic), "t1": T(18.8), "style": "kicker", "text": "INNER CORE: HOT AS THE SUN'S SURFACE", "y": 1500,
+         "color": "#FDE68A"},
+        {"t0": T(19.4), "t1": T(22.8), "style": "badge", "text": "35,000 KM/H", "sub": "Faster than the Space Station",
          "y": 1460, "color": glow_hex},
         {"t0": T(23.3), "t1": T(26.8), "style": "kicker", "text": "NOW GRAVITY PULLS YOU BACK", "y": 1500},
-        {"t0": T(30.2), "t1": T(32.8), "style": "badge", "text": "42 MINUTES", "sub": "You stop at the other side",
+        {"t0": T(27.2), "t1": T(29.8), "style": "kicker", "text": "SLOWER... SLOWER...", "y": 1500},
+        {"t0": T(30.2), "t1": T(33.0), "style": "badge", "text": "38 MINUTES", "sub": "You stop at the South Pole",
          "y": 1460, "color": glow_hex},
-        {"t0": T(33.3), "t1": T(36.8), "style": "kicker", "text": "...AND FALL RIGHT BACK", "y": 1500},
-        {"t0": T(37.3), "t1": T(40.8), "style": "kicker", "text": "FOREVER: 84 MINUTES A ROUND TRIP", "y": 1500,
+        {"t0": T(33.3), "t1": T(37.6), "style": "kicker", "text": "THE HEAVY CORE SAVES YOU 4 MINUTES", "y": 1500,
          "color": glow_hex},
+        {"t0": T(38.0), "t1": T(41.8), "style": "kicker", "text": "THEN YOU FALL BACK. FOREVER.", "y": 1500},
     ]
     readouts = [
         {"t0": T(2.5), "t1": T(45.0), "values": clock, "fmt": "{}", "y": 330, "size": 116, "color": "#FFFFFF",
          "label": "FALLING FOR"},
-        {"t0": T(5.0), "t1": T(45.0), "values": speed, "fmt": "{}", "y": 540, "size": 50, "color": glow_hex},
+        {"t0": T(5.0), "t1": T(45.0), "values": speed, "fmt": "{}", "y": 540, "size": 44, "color": glow_hex},
     ]
     return {
         "frames": frames,
         "fps": fps,
-        "numbers": [42, 28400, 12742, 6371, 84, 38, 2532, 7.9, 9.81],
-        "summary": ("Jump into a tunnel through the Earth: gravity weakens as you sink but you keep speeding up, "
-                    "hit 28,400 km/h at the centre, stop at the other side after 42 minutes and fall back."),
+        "numbers": [38, 42, 4, 35000, 28000, 12742, 6371, 77, 9.9, 8, 2900, 5200],
+        "summary": ("Jump into a tunnel through the Earth: gravity first gets stronger, then fades to zero; you pass "
+                    "the centre at 35,000 km/h, stop at the South Pole after 38 minutes (42 in a uniform Earth) and "
+                    "fall back."),
         "beats": beats,
         "readouts": readouts,
         "intro_end": T(2.3),
