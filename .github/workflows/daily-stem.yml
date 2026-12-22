@@ -4,8 +4,10 @@ name: STEM 3D Video
 # runs skip themselves (a ~64 s video is ~1,500 frames). Manual runs always work. Frames are split across parallel
 # jobs so a video finishes in ~20-30 minutes. Run it by hand any time from the Actions tab.
 on:
-  schedule:
-    - cron: "17 15 * * 2,4,6"
+  # PAUSED 2026-12-21 (Caleb): no automatic videos for now. Manual runs still work.
+  # To turn the schedule back on, uncomment the lines below.
+  # schedule:
+  #   - cron: "17 15 * * 2,4,6"
   workflow_dispatch:
     inputs:
       scene:
