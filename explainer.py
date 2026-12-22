@@ -21,6 +21,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 W, H = 1080, 1920
 HANDLE = os.environ.get("WATERMARK_TEXT") or "@visual..universe"  # channel handle (Caleb, Dec 21 2026)
+# finish composes once without the handle and stamps one handle per copy (TikTok / YouTube) while encoding
+if os.environ.get("STEM_HANDLE_OFF") == "1":
+    HANDLE = ""
 TOP_SAFE, BOTTOM_SAFE = 275, 265
 FONT_DIRS = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter"]
 _FONT_CACHE = {}
@@ -429,3 +432,14 @@ def _work(args):
     if base.size != (W, H):
         base = base.resize((W, H), Image.LANCZOS)
     return _C.frame(base, fidx).tobytes()
+
+
+def handle_layer(text, path):
+    """A transparent full frame with just the channel handle, placed exactly where Composer draws it."""
+    hf = font("semi", 30)
+    h = with_alpha(Composer._shadowed(text_block([text.strip()], hf, bg=None, pad=(10, 4),
+                                                 fill=(255, 255, 255, 255)), blur=6), 0.6)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    layer.alpha_composite(h, ((W - h.width) // 2, H - BOTTOM_SAFE - 20 - h.height))
+    layer.save(path)
+    return path

@@ -131,13 +131,17 @@ jobs:
       - name: Titles, equation, music, encode (renders any missing frames)
         env:
           WATERMARK_TEXT: ${{ vars.WATERMARK_TEXT }}
+          WATERMARK_YT: ${{ vars.WATERMARK_YT }}
         run: python -u generate_manim.py finish
       - uses: actions/upload-artifact@v4
         with:
           name: video
           path: |
             output/stem_episode.mp4
+            output/stem_youtube.mp4
+            output/copies.json
             output/caption.txt
+            output/title.txt
           retention-days: 14
       - name: Send to Discord (preview + full-quality release link)
         env:

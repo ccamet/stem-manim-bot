@@ -31,15 +31,16 @@ def duration(path):
     return float(r.stdout.strip() or secs or 60)
 
 
-def full_quality_link():
-    """Upload the full-quality MP4 to a GitHub release and return its download URL (or '')."""
+def full_quality_link(src=None, suffix=""):
+    """Upload a full-quality MP4 to the run's GitHub release and return its download URL (or '')."""
+    src = src or mp4
     repo, run = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("SOURCE_RUN_ID") or os.environ.get("GITHUB_RUN_ID")
     if not (repo and run and os.environ.get("GH_TOKEN")):
         return ""
     tag = f"stem-{run}"
     name = "".join(c if c.isalnum() else "-" for c in title).strip("-")[:60] or "stem-video"
-    asset = out / f"{name}.mp4"
-    asset.write_bytes(mp4.read_bytes())
+    asset = out / f"{name}{suffix}.mp4"
+    asset.write_bytes(src.read_bytes())
     r = subprocess.run(["gh", "release", "view", tag, "-R", repo], capture_output=True, text=True)
     if r.returncode != 0:
         subprocess.run(["gh", "release", "create", tag, str(asset), "-R", repo, "--title", title,
@@ -63,15 +64,24 @@ def preview_copy():
     return prev
 
 
+# one copy per channel, each with its own handle (copies.json from finish; older runs have only the TikTok copy)
+copies = json.loads((out / "copies.json").read_text(encoding="utf-8")) if (out / "copies.json").exists() else \
+    [{"file": mp4.name, "handle": ""}]
+yt = next((c for c in copies if c["file"] == "stem_youtube.mp4" and (out / c["file"]).exists()), None)
 size = mp4.stat().st_size
-link = full_quality_link() if size > LIMIT else ""
+link = full_quality_link() if (size > LIMIT or yt) else ""
+yt_link = full_quality_link(out / yt["file"], "-YouTube") if yt else ""
 send = preview_copy() if size > LIMIT else mp4
 lines = [f"🧪 **{title}**",
          f"{plan.get('scene', '')} · {duration(mp4):.0f}s · 1080x1920 Cycles render",
          when]
 if link:
-    lines.append(f"⬇️ Full quality ({size / 1e6:.0f} MB) for posting: {link}")
-    lines.append("(The video below is a smaller preview so it fits in Discord.)")
+    tag = f" ({copies[0]['handle']})" if copies[0].get("handle") else ""
+    lines.append(f"⬇️ TikTok copy{tag}, full quality ({size / 1e6:.0f} MB): {link}")
+if yt_link:
+    lines.append(f"▶️ YouTube copy ({yt['handle']}), full quality: {yt_link}")
+if send is not mp4:
+    lines.append("(The video below is a smaller preview of the TikTok copy so it fits in Discord.)")
 lines.append("Caption is in the next message 👇")
 with send.open("rb") as f:
     r = requests.post(webhook, data={"content": "\n".join(lines)}, files={"file": (send.name, f, "video/mp4")},
