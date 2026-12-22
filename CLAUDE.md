@@ -67,6 +67,8 @@ still work).
   Mercury 3:13, Venus 6:01, Earth 8:19, Mars 12:40; brighter sky; per-planet light gain evens out inverse-square).
   moons_fill_sun (doubling counter 1 -> 64 million Moons, "SUN: % FULL" label; 49 Moons = Earth; the fill is
   ~680k instanced 3D Moons via Geometry Nodes; hook = low shot over the half-full sea of Moons; ~80 s per final frame).
+  watch_orrery (45 s loop: a watch opens, each gear morphs into a planet orbit via a same-topology shape key, gears turn
+  at real periods 88/225/365/687/4,333 days, day counter to 1,461, winds back and closes into the same watch).
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.
