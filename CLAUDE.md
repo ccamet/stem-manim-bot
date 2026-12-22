@@ -82,6 +82,13 @@ still work).
 - Quality bar (Caleb, Dec 22 2026, after rejecting watch_orrery as "just spinning planets"): every video needs a
   question viewers wait to see answered, something new every few seconds, and one real thing learned. Orbits must be
   true ellipses with the Sun off-centre. Better an empty posting slot than a weak video.
+- Visual standard (Caleb, Dec 22 2026, after "just a circle and a dot moving down" (tunnel) and "a triangle
+  'mountain' and a dot throwing another dot" (orbit)): build real-looking things, never stand-ins. People are 3D
+  figures, objects (balls, cannons, mountains) have detail and effects (trails, dust, sparks, glow), terrain is real
+  (rocky, snowy peaks, clouds, oceans), and towns or a person sit on any surface shown, for scale. The camera stays
+  close and follows the action, then pulls out for the big picture. No cones, plain spheres or bare gradients standing
+  in for real things. Graphs stay clean (no effects). If something is drawn bigger than life so it can be seen, say so
+  on screen ("drawn 3x taller"). Send stills for Caleb's look before every full render.
 - Follow line + series (Caleb, Dec 22 2026, all channels): workflow inputs `series_no` ("Universe Question #N" over
   the intro question and at the start of the caption) and `next_up` (title of the video posting next, shown ~2 s at
   52% as "NEXT QUESTION · FOLLOW"). Both work in rebrand-stem.yml too, so a finished run can get them without
