@@ -46,7 +46,7 @@ still work).
     compiled, built and test-rendered in a subprocess, errors are fed back up to 3 times, and it falls back to
     the library.
 - Frames are JPEG q95 (~0.15 MB vs 1.8 MB PNG).
-- `.github/workflows/daily-stem.yml`: plan job → 20 parallel render jobs → finish job (Discord + history
+- `.github/workflows/daily-stem.yml`: plan job → 16 render jobs (max-parallel 16, so other bots' jobs aren't starved) → finish job (Discord + history
   commit) → alert on failure. Schedule: Tue/Thu/Sat 15:17 UTC, only when the repo is public. Manual inputs: scene, parts.
 - Render settings (public repo = 4-core runners, ~28 s per frame; a 64 s video ≈ 18 runner-hours, free, ~70 min
   wall time with 20 jobs). Settings: 20 samples, adaptive min 4 / threshold 0.06, light tree off, OIDN.
@@ -63,6 +63,10 @@ still work).
   NASA textures in assets/textures, lines are one Geometry Nodes object; ~25 s per final frame).
   fourier_circles (hook-first, 45 s, loops: 1/3/10/100 circles draw pi, dive into the tiny circles, 3D tower; per-frame
   motion via FRAME_HOOKS; ~29 s per final frame).
+  sun_vanishes ("what if" test, hook-first, 45 s, hard cuts every 3-4 s, live clock: the Sun's last light reaches
+  Mercury 3:13, Venus 6:01, Earth 8:19, Mars 12:40; brighter sky; per-planet light gain evens out inverse-square).
+  moons_fill_sun (doubling counter 1 -> 64 million Moons, "SUN: % FULL" label; 49 Moons = Earth; the fill is
+  ~680k instanced 3D Moons via Geometry Nodes; hook = low shot over the half-full sea of Moons; ~80 s per final frame).
 - Hook-first format (Dec 22 2026, focus on YouTube Shorts; TikTok views were tiny): frame 1 shows the payoff, the
   title is a question shown over it (`"intro": "question"` in build()'s info; Gemini must end the title with "?"),
   ~45 s, and the last frame matches the first so replays loop. Use it for new scenes.

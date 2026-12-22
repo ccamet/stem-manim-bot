@@ -15,9 +15,9 @@ on:
         required: false
         default: ""
       parts:
-        description: "Parallel render jobs"
+        description: "Render jobs (at most 16 run at once so other bots' jobs get through)"
         required: false
-        default: "20"
+        default: "16"
 
 permissions:
   contents: write
@@ -56,7 +56,7 @@ jobs:
         run: python -u generate_manim.py plan
       - id: parts
         run: |
-          N="${{ github.event.inputs.parts }}"; N="${N:-20}"
+          N="${{ github.event.inputs.parts }}"; N="${N:-16}"
           echo "parts=$N" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python -c "import json;print(json.dumps(list(range($N))))")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -74,6 +74,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: 16
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
