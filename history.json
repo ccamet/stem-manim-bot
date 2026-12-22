@@ -74,5 +74,14 @@
       "side": "left"
     },
     "title": "Can Watch Gears Time the Planets?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "earth_tunnel",
+    "params": {
+      "glow": "cyan",
+      "side": "left"
+    },
+    "title": "What If You Jumped Through Earth?"
   }
 ]
