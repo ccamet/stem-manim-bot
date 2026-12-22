@@ -142,21 +142,10 @@ def build(params=None):
     set_shots([(1, c1), (seconds(5.2), c2), (f0, c3)])
 
     beats = [
-        {"t0": 0.4, "t1": 5.0, "style": "caption", "text": "Two glowing dots. The exact same three rules."},
-        {"t0": 5.3, "t1": 11.6, "style": "caption", "text": "They start just 0.001 apart. Too close to tell apart."},
-        {"t0": 11.8, "t1": 18.2, "style": "caption",
-         "text": "These rules decide where each dot moves next. Edward Lorenz studied them in 1963."},
-        {"t0": 11.8, "t1": 18.2, "style": "equation"},
-        {"t0": 18.6, "t1": t_small - 0.2, "style": "caption",
-         "text": "The graph tracks where each dot is. For now, the two lines are one."},
-        {"t0": t_small, "t1": t_split - 0.3, "style": "caption",
-         "text": "But the tiny gap keeps growing, and growing..."},
-        {"t0": t_split, "t1": t_split + 3.0, "style": "badge", "text": "THEY SPLIT",
-         "sub": "Same rules, totally different paths", "y": 700},
-        {"t0": t_split + 3.2, "t1": 56.0, "style": "caption",
-         "text": "A difference too small to see became a completely different path. That's chaos."},
-        {"t0": 56.2, "t1": 60.8, "style": "caption",
-         "text": "Lorenz found this while modeling weather. It's why long-range forecasts are so hard."},
+        {"t0": 5.3, "t1": 11.6, "style": "kicker", "text": "SAME RULES. 0.001 APART.", "y": 1500},
+        {"t0": t_small, "t1": t_split - 0.3, "style": "kicker", "text": "THE GAP GROWS...", "y": 900},
+        {"t0": t_split, "t1": t_split + 3.0, "style": "badge", "text": "THEY SPLIT", "y": 700},
+        {"t0": 56.2, "t1": 60.6, "style": "kicker", "text": "WHY WEATHER IS HARD TO PREDICT", "y": 900},
         {"t0": 60.6, "t1": 64.0, "style": "end", "text": "THE BUTTERFLY EFFECT", "y": 700, "color": "#F0ABFC"},
     ]
     labels = [
@@ -176,5 +165,6 @@ def build(params=None):
         "labels": labels,
         "graph": graph,
         "track": [heads[0].name, heads[1].name],
+        "minimal": True,
         "intro_end": 3.6,
     }

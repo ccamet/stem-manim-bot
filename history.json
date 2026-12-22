@@ -29,5 +29,14 @@
       "orbit": "left"
     },
     "title": "How One Angle Packs a Sunflower"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "venus_pentagram",
+    "params": {
+      "palette": "aqua_lime",
+      "orbit": "right"
+    },
+    "title": "How Earth and Venus Draw a Star"
   }
 ]
