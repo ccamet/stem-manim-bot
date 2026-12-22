@@ -47,5 +47,14 @@
       "orbit": "left"
     },
     "title": "How Do Spinning Circles Draw Pi?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "sun_vanishes",
+    "params": {
+      "palette": "gold",
+      "orbit": "right"
+    },
+    "title": "What If the Sun Suddenly Vanished?"
   }
 ]
