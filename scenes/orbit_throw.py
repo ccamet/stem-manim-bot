@@ -77,6 +77,44 @@ HOOK_RATE = 0.06  # laps per story second on the circular orbit in the hook and 
 HOOK_PHASE = 0.32
 
 
+# Story time (all timings above) -> real video time. The start plays slower so every line can be read (Caleb,
+# 2026-12-23: "slow down the start"), and each launch gets a short slow-motion beat for more oomph.
+SLOW = [(2.4, 3.7, 3.2), (3.7, 8.0, 2.0), (8.0, 19.5, 1.5)]  # Everest held ~4 s  # story seconds, real seconds per story second
+LAUNCH_SLOWMO = 2.5   # extra slow-down right around each release
+LAUNCH_WIN = 0.3      # story seconds either side of a release
+
+
+def _rate(sv):
+    r = 1.0
+    for a, b, k in SLOW:
+        if a <= sv < b:
+            r = k
+    for th in THROWS:
+        if abs(sv - th[1]) < LAUNCH_WIN:
+            r *= 1.0 + (LAUNCH_SLOWMO - 1.0) * 0.5 * (1 + math.cos(math.pi * (sv - th[1]) / LAUNCH_WIN))
+    return r
+
+
+_SS = [i * 0.005 for i in range(int(45.0 / 0.005) + 1)]
+_RR = [0.0]
+for _a, _b in zip(_SS, _SS[1:]):
+    _RR.append(_RR[-1] + _rate(0.5 * (_a + _b)) * (_b - _a))
+REAL_DUR = _RR[-1]
+
+
+def real_of(sv):
+    """Story seconds -> real seconds."""
+    i = min(len(_SS) - 2, max(0, int(sv / 0.005)))
+    return _RR[i] + (_RR[i + 1] - _RR[i]) * (sv - _SS[i]) / 0.005
+
+
+def story_of(rv):
+    """Real seconds -> story seconds."""
+    import bisect
+    j = min(len(_RR) - 2, max(0, bisect.bisect_right(_RR, rv) - 1))
+    return _SS[j] + 0.005 * (rv - _RR[j]) / max(1e-9, _RR[j + 1] - _RR[j])
+
+
 def smoothstep(x):
     x = min(1.0, max(0.0, x))
     return x * x * (3 - 2 * x)
@@ -428,8 +466,7 @@ def build(params=None):
     make_diver = _et.make_diver
     p = dict(params or {})
     fps = int(p.get("fps", 24))
-    dur = float(p.get("duration", DUR))
-    k_t = dur / DUR
+    dur = REAL_DUR
     scene = setup_studio("deep_space", fps=fps, duration_sec=dur, motion_blur=False, bloom=0.7, exposure=0.3)
     frames = scene.frame_end
     bg = [nd for nd in scene.world.node_tree.nodes if nd.type == "BACKGROUND"][0]
@@ -523,6 +560,21 @@ def build(params=None):
         fl.location = (lx, 0, lz)
         fl.rotation_euler = (0, ang, 0)
         flashes.append((d, fl))
+    # release bursts: a flash and a shock ring at the hand on each pitch, bigger for faster throws (oomph)
+    bursts = []
+    for i, d in enumerate(data[:5]):
+        b = link(bpy.data.objects.new(f"Burst{i}", None))
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=24, ring_count=12)
+        core = smooth(bpy.context.active_object)
+        assign(core, make_emissive_material(f"BurstCore{i}", (1.0, 0.85, 0.55), 14.0))
+        core.parent = b
+        bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.06, major_segments=64, minor_segments=8)
+        ring = bpy.context.active_object
+        ring.rotation_euler = (0, math.pi / 2, 0)  # ring faces the throw direction (+x)
+        assign(ring, make_emissive_material(f"BurstRing{i}", (0.7, 0.9, 1.0), 6.0))
+        ring.parent = b
+        b.scale = (0, 0, 0)
+        bursts.append((d, b, core, ring, 1.0 + 0.35 * i))
     pl = bpy.data.lights.new("BallLight", "POINT")
     pl.energy = 6.0
     pl.shadow_soft_size = 0.05
@@ -629,12 +681,20 @@ def build(params=None):
         return (x, 0, z), cur, s[0]
 
     for f in range(1, frames + 1):
-        t = (f - 1) / fps / k_t
+        t = story_of((f - 1) / fps)
         for t0, t1, fn in SHOTS:
             if t0 <= t < t1 or (t1 == SHOTS[-1][1] and t >= t0):
                 res = fn(t, (t - t0) / (t1 - t0))
         loc, tgt, lens = res[:3]
         where = res[3] if len(res) > 3 else "globe"
+        if where == "summit":
+            # camera kick on each release, stronger for faster throws
+            for i, d in enumerate(data[:5]):
+                k = t - d["t0"]
+                if 0 <= k < 0.6:
+                    amp = (0.010 + 0.006 * i) * math.exp(-k * 7.0)
+                    loc = (loc[0] + amp * math.sin(k * 97.0), loc[1] + amp * math.sin(k * 71.0 + 1.0),
+                           loc[2] + amp * math.sin(k * 83.0 + 2.0))
         cam.location, aim.location = loc, tgt
         cam_data.lens = lens
         for ob, k in ((cam, "location"), (aim, "location"), (cam_data, "lens")):
@@ -693,6 +753,19 @@ def build(params=None):
                 d["em"].default_value = bright
                 d["em"].keyframe_insert("default_value", frame=f)
 
+        for d, b, core, ring, big in bursts:
+            k = (t - d["t0"]) / 0.5
+            hp = hand_pos("throw")
+            b.location = (hp[0] + 0.05, hp[1], hp[2])
+            if 0 <= k <= 1 and where == "summit" and not ending:
+                core.scale = [0.05 * big * (1 - k) ** 1.5] * 3
+                ring.scale = [0.05 + 0.5 * big * math.sqrt(k)] * 3
+                b.scale = (1, 1, 1)
+            else:
+                b.scale = (0, 0, 0)
+            for o in (b, core, ring):
+                o.keyframe_insert("scale", frame=f)
+            b.keyframe_insert("location", frame=f)
         for d, fl in flashes:
             land_t = d["t0"] + d["show"]
             k = (t - land_t) / 0.9
@@ -707,14 +780,14 @@ def build(params=None):
 
     # ---------------- overlay ----------------
     def T(x):
-        return x * k_t
+        return real_of(x)
 
     def mph(v):
         return int(round(v / MPH / 100.0) * 100)  # 17,681 -> 17,700; 25,005 -> 25,000
 
     top_vals, sub_vals = [], []
     for f in range(1, frames + 1):
-        t = (f - 1) / fps / k_t
+        t = story_of((f - 1) / fps)
         _, cur, fl = ball_state(t)
         d = data[cur]
         top_vals.append(f"{mph(d['v']):,} MPH")
@@ -743,9 +816,9 @@ def build(params=None):
          "sub": "29,032 ft. Pretend there's no air", "y": 1460, "color": "#E0F2FE"},
         {"t0": T(3.8), "t1": T(4.85), "style": "kicker", "text": "PITCH IT SIDEWAYS", "y": 1500},
         {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": "86 MILES. FASTER!", "y": 1500, "color": "#FDBA74"},
-        {"t0": T(9.3), "t1": T(10.25), "style": "kicker", "text": "243 MILES", "y": 1500, "color": "#FDBA74"},
+        {"t0": T(9.2), "t1": T(10.5), "style": "kicker", "text": "243 MILES", "y": 1500, "color": "#FDBA74"},
         {"t0": T(11.2), "t1": T(13.5), "style": "kicker", "text": "THE GROUND CURVES AWAY UNDER IT", "y": 1500},
-        {"t0": T(17.7), "t1": T(18.55), "style": "kicker", "text": "1,161 MILES. SO CLOSE", "y": 1500,
+        {"t0": T(17.2), "t1": T(18.55), "style": "kicker", "text": "1,161 MILES. SO CLOSE", "y": 1500,
          "color": "#FDE68A"},
         {"t0": T(19.5), "t1": T(21.0), "style": "kicker", "text": "177 TIMES A 100 MPH FASTBALL", "y": 1500,
          "color": "#67E8F9"},
@@ -763,7 +836,7 @@ def build(params=None):
     ]
     note_vals = [""] * frames
     for f in range(1, frames + 1):
-        t = (f - 1) / fps / k_t
+        t = story_of((f - 1) / fps)
         for a0, a1, fn in SHOTS:
             if a0 <= t < a1 or (a1 == SHOTS[-1][1] and t >= a0):
                 res = fn(t, 0.0)
