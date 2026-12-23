@@ -117,5 +117,14 @@
       "orbit": "left"
     },
     "title": "Can Spinning Circles Draw Christmas Shapes?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "How Fast Must You Throw to Orbit?"
   }
 ]
