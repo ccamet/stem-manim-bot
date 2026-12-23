@@ -92,5 +92,13 @@
       "side": "right"
     },
     "title": "Can You Throw a Ball Into Orbit?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "christmas_circles",
+    "params": {
+      "orbit": "right"
+    },
+    "title": "How Do Spinning Circles Draw Christmas?"
   }
 ]
