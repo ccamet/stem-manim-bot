@@ -362,6 +362,7 @@ def make_baseball():
 def build_mountain_sets(earth_material):
     """The summit (metres) with a sea of clouds below, and the whole mountain on the curved Earth (km)."""
     from mathutils import Vector
+    before = set(bpy.data.objects)
     # summit
     terrain("Summit", SUMMIT, 260.0, 220, summit_height, _noise_mat("SummitRock", snow_from=0.62, scale=0.12))
     cl = bpy.data.objects.new("SeaOfClouds", None)
@@ -373,6 +374,8 @@ def build_mountain_sets(earth_material):
     gm.use_nodes = True
     gm.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.1, 0.2, 0.35, 1)
     ground.data.materials.append(gm)
+    summit_objs = [o for o in bpy.data.objects if o not in before]
+    before = set(bpy.data.objects)
     # the whole mountain, on a 1:1 km Earth
     top_z = PEAKW[2]
     terrain("Peak", PEAKW, 700.0, 320, peak_height, _noise_mat("PeakRock", snow_from=0.66, scale=0.05))
@@ -389,7 +392,8 @@ def build_mountain_sets(earth_material):
     bpy.context.active_object.data.materials.append(cloud_material("BigClouds", 0.0016, 0.48, 1.0))
     bpy.ops.mesh.primitive_uv_sphere_add(radius=EARTH_KM + 90.0, segments=256, ring_count=128, location=centre)
     bpy.context.active_object.data.materials.append(air_material("BigAir", 2.2, 0.08))
-    return top_z + peak_height(0.0, 0.0)
+    peak_objs = [o for o in bpy.data.objects if o not in before]
+    return top_z + peak_height(0.0, 0.0), summit_objs, peak_objs
 
 
 def build(params=None):
@@ -458,7 +462,7 @@ def build(params=None):
     mount.data.materials.append(_noise_mat("GlobePeak", snow_from=0.55, scale=30.0))
     bpy.ops.mesh.primitive_uv_sphere_add(radius=R * 1.004, segments=192, ring_count=96)
     smooth(bpy.context.active_object).data.materials.append(cloud_material("GlobeClouds", 1.6, 0.5, 1.0))
-    peak_top = build_mountain_sets(earth_material)
+    peak_top, summit_objs, peak_objs = build_mountain_sets(earth_material)
     pitchers = {k: make_diver(k, "pitcher") for k in ("stand", "windup", "throw")}
     summit_top = (SUMMIT[0], SUMMIT[1], SUMMIT[2] + summit_height(0.0, 0.0))
     for root in pitchers.values():
@@ -612,6 +616,11 @@ def build(params=None):
         for ob, k in ((cam, "location"), (aim, "location"), (cam_data, "lens")):
             ob.keyframe_insert(k, frame=f)
 
+        # each set is only visible in its own shots (the planes and the big Earth would show behind the globe)
+        for objs, name in ((summit_objs, "summit"), (peak_objs, "peak")):
+            for o in objs:
+                o.hide_render = where != name
+                o.keyframe_insert("hide_render", frame=f)
         pos, cur, _ = ball_state(t)
         pose = pitch_pose(t)
         for k, root in pitchers.items():
@@ -711,7 +720,7 @@ def build(params=None):
             sub_vals.append(f"IN THE AIR {clock(fl)}")
     beats = [
         {"t0": T(2.5), "t1": T(3.65), "style": "badge", "text": "100 KM HIGH",
-         "sub": "Newton's imaginary mountain (Everest: 8.8 km)", "y": 1460, "color": "#E0F2FE"},
+         "sub": "Imaginary. Everest is only 8.8 km", "y": 1460, "color": "#E0F2FE"},
         {"t0": T(3.8), "t1": T(4.85), "style": "kicker", "text": "PITCH IT SIDEWAYS", "y": 1500},
         {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": "470 KM. FASTER!", "y": 1500, "color": "#FDBA74"},
         {"t0": T(9.3), "t1": T(10.25), "style": "kicker", "text": "1,340 KM", "y": 1500, "color": "#FDBA74"},
