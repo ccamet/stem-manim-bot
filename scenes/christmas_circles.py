@@ -106,11 +106,13 @@ def _tree():
 
 
 SHAPES = [  # (name, outline, circles, start, draw end, park time)
-    ("ornament", _ornament, 20, 2.2, 7.0, 8.2),
+    ("ornament", _ornament, 20, 2.8, 7.0, 8.2),
     ("cane", _cane, 40, 8.5, 13.6, 14.7),
     ("star", _star, 60, 15.0, 20.0, 21.0),
     ("tree", _tree, 100, 21.3, 35.5, None),
 ]
+POP = 0.8  # seconds over which a shape's circles appear one by one (the counter counts up with them)
+HOOK_END, SHRINK_END = 2.2, 2.8  # the hook tree shrinks away between these, then the ornament starts
 SCALE = {"ornament": 1.0, "cane": 1.0, "star": 1.0, "tree": 1.0}
 
 
@@ -265,6 +267,7 @@ def build(params=None):
             o = smooth(bpy.context.active_object)
             mi = len(lights) % 4
             assign(o, light_mats[mi])
+            o.parent = tree["group"]  # shrinks away with the hook tree
             lights.append(o)
 
     # falling snow (wraps exactly once per video so the loop is seamless)
@@ -307,14 +310,24 @@ def build(params=None):
                 return 0.8 + 0.2 * t / 2.2
             if t >= 37.0:
                 return 0.8 * (t - 37.0) / 8.0
-        u = (t - sh["t0"]) / (sh["t1"] - sh["t0"])
+        u = (t - sh["t0"] - POP) / (sh["t1"] - sh["t0"] - POP)
         if sh["name"] == "tree":  # slow down in the middle for the close-up
             u = min(1.0, max(0.0, u))
             return u + 0.6 * math.sin(2 * math.pi * u) / (2 * math.pi)
         return min(1.0, max(0.0, u))
 
+    def nvis(sh, t):
+        """How many of a shape's circles are on screen (they pop in, biggest first)."""
+        if sh["name"] == "tree" and (t < HOOK_END or t >= 37.0):
+            return sh["n"]
+        k = (t - sh["t0"]) / POP
+        return sh["n"] if k >= 1 else max(1, int(math.ceil(sh["n"] * smoothstep(k))))
+
+    def shrink(t):
+        return 1.0 if t < HOOK_END else max(1e-5, 1.0 - smoother((t - HOOK_END) / (SHRINK_END - HOOK_END)))
+
     def active(t):
-        if t < 2.2 or t >= 37.0:
+        if t < SHRINK_END or t >= 37.0:
             return tree
         for sh in shapes:
             if sh["t0"] <= t < (sh["park"] or 37.0) + 0.3:
@@ -325,13 +338,17 @@ def build(params=None):
         t = (f - 1) / fps / k_t
         act = active(t)
         ph = phase(act, t)
+        sk = shrink(t)
+        any_drawing = False
         for sh in shapes:
             is_act = sh is act
-            drawing = is_act and (t < 2.2 or t >= 37.0 or sh["t0"] <= t <= sh["t1"] + 0.6)
+            drawing = is_act and (t < HOOK_END or t >= 37.0 or sh["t0"] <= t <= sh["t1"] + 0.6)
+            any_drawing = any_drawing or drawing
+            nv = nvis(sh, t)
             c = complex(sh["dc"])
             for i in range(sh["n"]):
                 r, a = sh["rings"][i], sh["arms"][i]
-                if drawing:
+                if drawing and i < nv:
                     kk, coef = sh["terms"][i]
                     ang = math.atan2(coef.imag, coef.real) + 2 * math.pi * kk * ph
                     r.location = a.location = (c.real, c.imag, 0.02)
@@ -348,21 +365,23 @@ def build(params=None):
             g = sh["group"]
             name = sh["name"]
             if name == "tree":
-                done = t < 2.2 or t >= 35.5
-                sh["trace"].data.bevel_factor_end = 1.0 if (t < 2.2 or t >= 37.0) else max(0.0005, ph)
-                sh["trace"].hide_render = not (t < 2.2 or t >= sh["t0"])
-                fa = 1.0 if (t < 2.2 or t >= 36.0) else 0.0
+                early = t < SHRINK_END
+                sh["trace"].data.bevel_factor_end = 1.0 if (early or t >= 37.0) else max(0.0005, ph)
+                sh["trace"].hide_render = not (early or t >= sh["t0"])
+                fa = 1.0 if (early or t >= 36.0) else 0.0
                 sh["fill"].scale = (fa, fa, fa)
-                g.location, gs = (0, 0, 0), 1.0
+                g.location, gs = (0, 0, 0), (sk if early else 1.0)
             else:
-                started = t >= sh["t0"] or t < 2.2 or t >= 37.0
+                started = t >= sh["t0"] or t < SHRINK_END or t >= 37.0
                 sh["trace"].hide_render = not started
                 sh["trace"].data.bevel_factor_end = max(0.0005, ph) if t >= sh["t0"] else 1.0
                 filled = t >= sh["t1"] + 0.2 or t < 2.2
-                fa = smoothstep((t - sh["t1"] - 0.2) / 0.6) if t >= sh["t0"] else (1.0 if t < 2.2 else 0.0)
+                fa = smoothstep((t - sh["t1"] - 0.2) / 0.6) if t >= sh["t0"] else (1.0 if t < SHRINK_END else 0.0)
                 sh["fill"].scale = (1, 1, 1) if fa > 0.02 else (1e-5, 1e-5, 1e-5)
                 (pk, ps), (tk, ts) = PARK[name], ON_TREE[name]
-                if t < 2.2 or t >= 39.0:
+                if t < SHRINK_END:  # on the hook tree, shrinking away with it
+                    g.location, gs = tuple(x * sk for x in tk), ts * sk
+                elif t >= 39.0:
                     g.location, gs = tk, ts
                 elif t < sh["t0"]:
                     g.location, gs = (0, 0, -50), 1e-5
@@ -375,8 +394,9 @@ def build(params=None):
                     w = smoother((t - 37.0 - 0.4 * ["ornament", "cane", "star"].index(name)) / 1.2)
                     g.location, gs = lerp3(pk, tk, w), ps + (ts - ps) * w
             g.scale = (gs, gs, gs)
+        pen.scale = (1, 1, 1) if any_drawing else (1e-5, 1e-5, 1e-5)
         # lights: off until the tree is decorated, then twinkle (seamless over 45 s)
-        on = 1.0 if (t < 2.2 or t >= 39.5) else 0.0
+        on = 1.0 if (t < SHRINK_END or t >= 39.5) else 0.0
         for i, m in enumerate(light_mats):
             node = m.node_tree.nodes.get("Principled BSDF")
             tw = 0.5 + 0.5 * math.sin(2 * math.pi * (t / 1.5 + i / 4))
@@ -413,21 +433,24 @@ def build(params=None):
 
     counts = []
     for f in range(1, frames + 1):
-        counts.append(active((f - 1) / fps / k_t)["n"])
+        tt = (f - 1) / fps / k_t
+        counts.append(nvis(active(tt), tt))
     beats = [
-        {"t0": T(2.5), "t1": T(7.8), "style": "kicker", "text": "20 CIRCLES: AN ORNAMENT", "y": 1500,
+        {"t0": T(3.0), "t1": T(7.8), "style": "kicker", "text": "20 CIRCLES: AN ORNAMENT", "y": 1500,
          "color": "#FCA5A5"},
         {"t0": T(8.8), "t1": T(14.4), "style": "kicker", "text": "40 CIRCLES: A CANDY CANE", "y": 1500},
         {"t0": T(15.3), "t1": T(20.8), "style": "kicker", "text": "60 CIRCLES: A STAR", "y": 1500, "color": GOLD},
         {"t0": T(21.6), "t1": T(25.8), "style": "kicker", "text": "100 CIRCLES: THE TREE", "y": 1500,
          "color": "#86EFAC"},
-        {"t0": T(26.5), "t1": T(33.5), "style": "kicker", "text": "TINY CIRCLES = SHARP CORNERS", "y": 1500},
+        {"t0": T(26.5), "t1": T(33.5), "style": "kicker", "text": "TINY CIRCLES = SHARP CORNERS", "y": 1430},
         {"t0": T(35.8), "t1": T(39.4), "style": "badge", "text": "A FOURIER SERIES", "sub": "Fourier, 1822",
          "y": 1460, "color": GOLD},
         {"t0": T(39.8), "t1": T(44.4), "style": "badge", "text": "MERRY CHRISTMAS", "y": 1460, "color": "#FCA5A5"},
     ]
-    readouts = [{"t0": T(2.3), "t1": T(39.5), "values": counts, "fmt": "{:d}", "y": 330, "size": 120,
-                 "color": GOLD, "label": "CIRCLES"}]
+    readouts = [{"t0": T(SHRINK_END), "t1": T(35.6), "values": counts, "fmt": "{:d}", "y": 330, "size": 120,
+                 "color": GOLD, "label": "CIRCLES"},
+                {"t0": T(SHRINK_END + 0.4), "t1": T(26.0), "values": ["MOST ARE TOO TINY TO SEE (YET)"] * frames,
+                 "fmt": "{}", "y": 560, "size": 28, "color": "#CBD5E1"}]
     return {
         "frames": frames,
         "fps": fps,
