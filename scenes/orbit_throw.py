@@ -1,15 +1,15 @@
-"""How fast do you have to throw a ball to orbit Earth? (~45 s, hook-first loop, Newton's cannonball).
+"""How fast would you have to pitch a baseball into orbit? (~45 s, hook-first loop, Newton's cannonball).
 
-Newton's thought experiment (Principia, 1687): throw a ball sideways from a mountain above the air. Every path is
-integrated here with Newton's gravity (GM = 398,600 km^3/s^2, Earth radius 6,371 km), launched sideways from
-100 km up, no air, no spin:
-    3 km/s lands 470 km away, 6 km/s 1,340 km, 7.5 km/s 3,700 km, 7.8 km/s 11,700 km,
-    7.85 km/s (sqrt(GM / r)) never lands: a circular orbit, one lap every 86 minutes,
-    9 km/s: an ellipse with Earth at one focus (it slows down far away, up to 6,050 km high),
-    11.1 km/s (sqrt(2 GM / r)): escape speed, it never comes back.
+Newton's thought experiment (Principia, 1687), thrown from the top of Mount Everest (8.849 km) and pretending there
+is no air. Every path is integrated here with Newton's gravity (GM = 398,600 km^3/s^2, Earth radius 6,371 km),
+thrown sideways, no spin:
+    6,700 mph lands 86 miles away, 13,400 mph 243 mi, 16,800 mph 637 mi, 17,400 mph 1,161 mi,
+    17,700 mph (sqrt(GM / r) = 7.90 km/s) never lands: a circular orbit, one lap every 85 minutes,
+    20,000 mph: an ellipse with Earth at one focus (it slows down far away, up to 3,080 miles high),
+    25,000 mph (sqrt(2 GM / r) = 11.18 km/s): escape speed, it never comes back.
 The video ends on the circular orbit that frame 1 shows, so replays loop.
-Drawing: heights close to the ground are drawn taller (x3.1 at 100 km, fading to true scale by a few thousand km)
-so the low paths and the orbit separate from the Earth's edge; every number on screen is the true one.
+Drawing: heights close to the ground are drawn taller (about 23x at Everest's height, fading to a fixed +300 km
+far out) so the low paths separate from the Earth's edge; every number on screen is the true one.
 """
 import math
 from pathlib import Path
@@ -21,13 +21,14 @@ from studio_rig import assign, link, make_emissive_material, set_linear, setup_s
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "textures"
 MU = 398600.4418        # km^3/s^2
 R_KM = 6371.0
-H_KM = 100.0            # launch height: above the air
+H_KM = 8.849            # launch height: the top of Mount Everest
 R0 = R_KM + H_KM
 R = 3.0                 # Earth's radius in scene units
 U = R / R_KM            # units per km
 DUR = 45.0
-V_CIRC = math.sqrt(MU / R0)       # 7.85 km/s
-V_ESC = math.sqrt(2 * MU / R0)    # 11.1 km/s
+MPH = 1.609344 / 3600.0           # km/s per mph
+V_CIRC = math.sqrt(MU / R0)       # 7.90 km/s = 17,681 mph
+V_ESC = math.sqrt(2 * MU / R0)    # 11.18 km/s = 25,005 mph
 
 META = {
     "id": "orbit_throw",
@@ -36,37 +37,38 @@ META = {
     "equation": "",
     "default_title": "How Fast Would You Have to Pitch a Baseball Into Orbit?",
     "default_hook": "PITCH IT",
-    "default_payoff": "7.85 km/s and it never lands",
-    "default_caption": ("How fast would a pitcher have to throw so the ball never comes down? At 7.8 km/s it still "
-                        "lands 11,700 km away, but at 7.85 km/s, 177 times a 100 mph fastball, the ground curves away "
-                        "as fast as it falls, so it orbits forever. #space #physics #baseball #science"),
+    "default_payoff": "17,700 mph and it never lands",
+    "default_caption": ("How fast would you have to pitch a baseball off Mount Everest so it never comes down? "
+                        "(Pretend there's no air.) At 17,400 mph it still lands 1,161 miles away, but at 17,700 mph, "
+                        "177 times a 100 mph fastball, the ground curves away as fast as it falls, so it orbits "
+                        "forever. #space #physics #baseball #science"),
     "facts": [
-        "This is Isaac Newton's cannonball thought experiment from 1687: a ball thrown sideways from a mountain "
-        "above the air.",
-        "Thrown sideways from 100 km up with no air: 3 km/s lands 470 km away, 6 km/s lands 1,340 km away, "
-        "7.5 km/s lands 3,700 km away and 7.8 km/s lands 11,700 km away.",
-        "At 7.85 km/s (about 28,300 km/h) it never lands: it falls around the Earth in a circle, one lap every "
-        "86 minutes.",
+        "This is Isaac Newton's cannonball thought experiment from 1687: a ball thrown sideways from a mountain, "
+        "pretending there is no air.",
+        "Mount Everest is 8,849 m (29,032 ft) tall.",
+        "Thrown sideways from the top of Everest with no air: 6,700 mph lands 86 miles away, 13,400 mph lands 243 "
+        "miles away, 16,800 mph lands 637 miles away and 17,400 mph lands 1,161 miles away.",
+        "At 17,700 mph it never lands: it falls around the Earth in a circle, one lap every 85 minutes.",
+        "17,700 mph is 177 times a 100 mph fastball.",
         "An orbit is falling while always missing the ground: the ground curves away as fast as the ball falls.",
-        "At 9 km/s the path is an ellipse with Earth at one focus; the ball slows down far from Earth and climbs "
-        "about 6,050 km high.",
-        "At 11.1 km/s (about 40,000 km/h), escape speed, it leaves and never comes back.",
-        "The Space Station is in this kind of free fall, at about 7.7 km/s, one lap about every 93 minutes.",
-        "A top fastball is about 160 km/h (100 mph); orbit speed, about 28,300 km/h, is about 177 times faster.",
-        "Mount Everest is about 8.8 km tall; Newton's mountain is imaginary, 100 km high, above almost all the air.",
+        "At 20,000 mph the path is an ellipse with Earth at one focus; the ball slows down far from Earth and "
+        "climbs about 3,080 miles high.",
+        "At 25,000 mph, escape speed, it leaves and never comes back.",
+        "The Space Station is in this kind of free fall, at about 17,100 mph, one lap about every 93 minutes.",
+        "Real air would slow and burn up a ball this fast; that's why rockets climb above the air first.",
         "Earth image from NASA.",
     ],
     "variants": {"glow": ["cyan"], "side": ["right"]},
     "loop": True,
 }
 
-THROWS = [  # (km/s, story launch time, story seconds of flight shown, colour)
-    (3.0, 4.6, 1.6, (1.0, 0.45, 0.12)),
-    (6.0, 7.3, 1.9, (1.0, 0.62, 0.15)),
-    (7.5, 10.6, 2.4, (1.0, 0.80, 0.20)),
-    (7.8, 14.3, 3.6, (0.95, 0.95, 0.35)),
+THROWS = [  # (km/s, story launch time, story seconds of flight shown, colour); speeds picked in mph
+    (6700 * MPH, 4.6, 1.6, (1.0, 0.45, 0.12)),
+    (13400 * MPH, 7.3, 1.9, (1.0, 0.62, 0.15)),
+    (16800 * MPH, 10.6, 2.4, (1.0, 0.80, 0.20)),
+    (17400 * MPH, 14.3, 3.6, (0.95, 0.95, 0.35)),
     (V_CIRC, 19.2, 4.6, (0.25, 0.85, 1.0)),
-    (9.0, 25.0, 5.6, (0.65, 0.55, 1.0)),
+    (20000 * MPH, 25.0, 5.6, (0.65, 0.55, 1.0)),
     (V_ESC, 31.4, 3.8, (1.0, 0.40, 0.75)),
 ]
 PITCH_KMH = 160.0  # a top fastball, about 100 mph
@@ -124,7 +126,7 @@ def vis(x, z):
     """km position -> scene units, with low heights stretched so they read on screen (monotonic)."""
     r = math.hypot(x, z)
     alt = max(0.0, r - R_KM)
-    rv = R + alt * (1 + 2.5 * math.exp(-alt / 600.0)) * U
+    rv = R + (alt + 300.0 * math.tanh(alt * 26.0 / 300.0)) * U
     return x / r * rv, z / r * rv
 
 
@@ -316,12 +318,15 @@ def summit_height(x, y):
 
 
 def peak_height(x, y):
-    """Newton's mountain, km: 100 km high, ridged, sitting on the curved Earth."""
+    """Everest and the Himalaya around it, km (summit 8.85 km), on the curved Earth."""
     from mathutils import Vector, noise
     r = math.hypot(x, y)
-    base = 100.0 * math.exp(-(r / 34.0) ** 1.5)
-    ridge = noise.ridged_multi_fractal(Vector((x / 22.0, y / 22.0, 0.7)), 1.0, 2.0, 6, 1.0, 2.0)
-    return base + 9.0 * ridge * (0.25 + base / 100.0) - r * r / (2 * EARTH_KM)
+    plateau = 4.2 * math.exp(-(r / 90.0) ** 2)
+    th = math.atan2(y, x)
+    base = 4.4 * max(0.0, 1.0 - r / (7.0 * (1.0 + 0.18 * math.cos(3.0 * th)))) ** 1.5  # the summit pyramid
+    ridge = noise.ridged_multi_fractal(Vector((x / 5.0, y / 5.0, 0.7)), 1.0, 2.0, 6, 1.0, 2.0)
+    rough = 1.3 * ridge * (0.3 + plateau / 4.2) * (1.0 - 0.75 * math.exp(-(r / 2.0) ** 2)) - 0.5
+    return plateau + base + rough - r * r / (2 * EARTH_KM)
 
 
 def make_baseball():
@@ -374,11 +379,30 @@ def build_mountain_sets(earth_material):
     gm.use_nodes = True
     gm.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.1, 0.2, 0.35, 1)
     ground.data.materials.append(gm)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=20000.0, segments=64, ring_count=32, location=SUMMIT)
+    sky = bpy.context.active_object
+    sm = bpy.data.materials.new("SummitSky")
+    sm.use_nodes = True
+    n, lk = sm.node_tree.nodes, sm.node_tree.links
+    n.remove(n.get("Principled BSDF"))
+    tc, sep = n.new("ShaderNodeTexCoord"), n.new("ShaderNodeSeparateXYZ")
+    mr, ramp, em = n.new("ShaderNodeMapRange"), n.new("ShaderNodeValToRGB"), n.new("ShaderNodeEmission")
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -1500.0, 16000.0
+    ramp.color_ramp.elements[0].color = (0.45, 0.62, 0.9, 1)   # pale at the horizon
+    ramp.color_ramp.elements[1].position = 0.55
+    ramp.color_ramp.elements[1].color = (0.02, 0.07, 0.25, 1)  # deep blue overhead (thin air, 8.8 km up)
+    lk.new(tc.outputs["Object"], sep.inputs[0])
+    lk.new(sep.outputs["Z"], mr.inputs["Value"])
+    lk.new(mr.outputs["Result"], ramp.inputs["Fac"])
+    lk.new(ramp.outputs["Color"], em.inputs["Color"])
+    em.inputs["Strength"].default_value = 1.0
+    lk.new(em.outputs[0], n.get("Material Output").inputs["Surface"])
+    sky.data.materials.append(sm)
     summit_objs = [o for o in bpy.data.objects if o not in before]
     before = set(bpy.data.objects)
     # the whole mountain, on a 1:1 km Earth
     top_z = PEAKW[2]
-    terrain("Peak", PEAKW, 700.0, 320, peak_height, _noise_mat("PeakRock", snow_from=0.66, scale=0.05))
+    terrain("Peak", PEAKW, 140.0, 560, peak_height, _noise_mat("PeakRock", snow_from=0.80, scale=0.4))
     centre = (PEAKW[0], PEAKW[1], top_z - EARTH_KM)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=EARTH_KM, segments=256, ring_count=128, location=centre)
     big = smooth(bpy.context.active_object)
@@ -388,8 +412,8 @@ def build_mountain_sets(earth_material):
     pnt = Vector((math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)))
     big.rotation_mode = "QUATERNION"
     big.rotation_quaternion = pnt.rotation_difference(Vector((0, 0, 1)))
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=EARTH_KM + 9.0, segments=256, ring_count=128, location=centre)
-    bpy.context.active_object.data.materials.append(cloud_material("BigClouds", 0.0016, 0.48, 1.0))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=EARTH_KM + 6.0, segments=512, ring_count=256, location=centre)
+    bpy.context.active_object.data.materials.append(cloud_material("BigClouds", 0.05, 0.36, 1.0))  # Everest pokes out
     bpy.ops.mesh.primitive_uv_sphere_add(radius=EARTH_KM + 90.0, segments=256, ring_count=128, location=centre)
     bpy.context.active_object.data.materials.append(air_material("BigAir", 2.2, 0.08))
     peak_objs = [o for o in bpy.data.objects if o not in before]
@@ -541,14 +565,14 @@ def build(params=None):
     def peak_shot(az0, az1, el0, el1, d0, d1, lens=30):
         def fn(t, u):
             e = smoothstep(u)
-            tg = (PEAKW[0], PEAKW[1], PEAKW[2] + 55.0)
+            tg = (PEAKW[0], PEAKW[1], PEAKW[2] + 5.5)
             return sph(az0 + (az1 - az0) * e, el0 + (el1 - el0) * e, d0 + (d1 - d0) * e, tg), tg, lens, "peak"
         return fn
 
     WIDE = shot(-4, 4, 6, 8, 17.5, 16.8, (0.0, 0.0, -0.1))
     SHOTS = [  # hard cuts; globe paths lie in the y = 0 plane, the camera looks at it face-on from -y
         (0.0, 2.4, WIDE),                                                           # hook: in orbit
-        (2.4, 3.7, peak_shot(-120, -110, 3, 5, 360.0, 320.0)),                      # the mountain above the clouds
+        (2.4, 3.7, peak_shot(-120, -110, 6, 8, 28.0, 24.0)),                        # Everest above the clouds
         (3.7, 4.9, summit_shot(-150, -135, 8, 5, 4.2, 3.4)),                        # the pitcher, wind-up
         (4.9, 7.0, shot(4, 0, 5, 4, 2.6, 2.4, (0.35, 0, 3.0))),                     # 470 km
         (7.0, 7.7, summit_shot(-30, -40, 4, 6, 3.0, 2.8, 1.5, 28)),                 # again, faster
@@ -685,47 +709,43 @@ def build(params=None):
     def T(x):
         return x * k_t
 
-    def vtxt(v):
-        return "7.85" if abs(v - V_CIRC) < 1e-6 else "11.1" if abs(v - V_ESC) < 1e-6 else f"{v:g}"
-
-    def kmh(v):
-        return int(round(v * 3600 / 100.0) * 100)
+    def mph(v):
+        return int(round(v / MPH / 100.0) * 100)  # 17,681 -> 17,700; 25,005 -> 25,000
 
     top_vals, sub_vals = [], []
     for f in range(1, frames + 1):
         t = (f - 1) / fps / k_t
         _, cur, fl = ball_state(t)
         d = data[cur]
-        top_vals.append(vtxt(d["v"]) + " KM/S")
+        top_vals.append(f"{mph(d['v']):,} MPH")
         if t < 2.4 or t >= 39.6:
-            sub_vals.append("ONE LAP EVERY 86 MIN")
+            sub_vals.append("ONE LAP EVERY 85 MIN")
             continue
         if t >= 36.0:
-            sub_vals.append("7.85 KM/S = ORBIT  ·  11.1 KM/S = ESCAPE")
+            sub_vals.append("17,700 MPH = ORBIT  ·  25,000 MPH = ESCAPE")
             continue
         u = (t - d["t0"]) / d["show"]
         if u <= 0:
-            sub_vals.append(f"{kmh(d['v']):,} KM/H")
+            sub_vals.append(f"{round(mph(d['v']) / 100)}X A 100 MPH FASTBALL")
         elif d["kind"] == "land" and u >= 1:
-            dist = math.atan2(d["samples"][-1][1], d["samples"][-1][2]) * R_KM
-            step = 100.0 if dist > 10000 else 10.0
-            sub_vals.append(f"LANDED {int(round(dist / step) * step):,} KM AWAY")
+            miles = math.atan2(d["samples"][-1][1], d["samples"][-1][2]) * R_KM / 1.609344
+            sub_vals.append(f"LANDED {int(round(miles)):,} MILES AWAY")
         elif d["kind"] == "escape":
-            r = math.hypot(*at(d["samples"], u)[1:]) - R_KM
-            sub_vals.append(f"{int(round(r / 100.0) * 100):,} KM UP  ·  FLYING {clock(fl)}")
+            r = (math.hypot(*at(d["samples"], u)[1:]) - R_KM) / 1.609344
+            sub_vals.append(f"{int(round(r / 100.0) * 100):,} MILES UP  ·  FLYING {clock(fl)}")
         elif d["kind"] == "orbit" and cur != CIRC:
-            r = math.hypot(*at(d["samples"], u % 1.0)[1:]) - R_KM
-            sub_vals.append(f"{int(round(r / 10.0) * 10):,} KM UP  ·  FLYING {clock(fl)}")
+            r = (math.hypot(*at(d["samples"], u % 1.0)[1:]) - R_KM) / 1.609344
+            sub_vals.append(f"{int(round(r / 10.0) * 10):,} MILES UP  ·  FLYING {clock(fl)}")
         else:
             sub_vals.append(f"IN THE AIR {clock(fl)}")
     beats = [
-        {"t0": T(2.5), "t1": T(3.65), "style": "badge", "text": "100 KM HIGH",
-         "sub": "Imaginary. Everest is only 8.8 km", "y": 1460, "color": "#E0F2FE"},
+        {"t0": T(2.5), "t1": T(3.65), "style": "badge", "text": "MOUNT EVEREST",
+         "sub": "29,032 ft. Pretend there's no air", "y": 1460, "color": "#E0F2FE"},
         {"t0": T(3.8), "t1": T(4.85), "style": "kicker", "text": "PITCH IT SIDEWAYS", "y": 1500},
-        {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": "470 KM. FASTER!", "y": 1500, "color": "#FDBA74"},
-        {"t0": T(9.3), "t1": T(10.25), "style": "kicker", "text": "1,340 KM", "y": 1500, "color": "#FDBA74"},
+        {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": "86 MILES. FASTER!", "y": 1500, "color": "#FDBA74"},
+        {"t0": T(9.3), "t1": T(10.25), "style": "kicker", "text": "243 MILES", "y": 1500, "color": "#FDBA74"},
         {"t0": T(11.2), "t1": T(13.5), "style": "kicker", "text": "THE GROUND CURVES AWAY UNDER IT", "y": 1500},
-        {"t0": T(17.7), "t1": T(18.55), "style": "kicker", "text": "11,700 KM. SO CLOSE", "y": 1500,
+        {"t0": T(17.7), "t1": T(18.55), "style": "kicker", "text": "1,161 MILES. SO CLOSE", "y": 1500,
          "color": "#FDE68A"},
         {"t0": T(19.5), "t1": T(21.0), "style": "kicker", "text": "177 TIMES A 100 MPH FASTBALL", "y": 1500,
          "color": "#67E8F9"},
@@ -735,7 +755,7 @@ def build(params=None):
          "color": "#C4B5FD"},
         {"t0": T(28.0), "t1": T(31.2), "style": "kicker", "text": "AN ELLIPSE. EARTH SITS OFF-CENTRE", "y": 1500,
          "color": "#C4B5FD"},
-        {"t0": T(33.4), "t1": T(36.0), "style": "badge", "text": "ESCAPE SPEED", "sub": "11.1 km/s: it never comes back",
+        {"t0": T(33.4), "t1": T(36.0), "style": "badge", "text": "ESCAPE SPEED", "sub": "25,000 mph: it never comes back",
          "y": 1460, "color": "#F9A8D4"},
         {"t0": T(36.3), "t1": T(39.5), "style": "kicker", "text": "ONE SPEED DECIDES IT ALL", "y": 1500},
         {"t0": T(39.8), "t1": T(42.8), "style": "kicker", "text": "THE SPACE STATION IS FALLING RIGHT NOW", "y": 1500,
@@ -758,12 +778,12 @@ def build(params=None):
     return {
         "frames": frames,
         "fps": fps,
-        "numbers": [3, 6, 7.5, 7.8, 7.85, 9, 11.1, 470, 1340, 3700, 11700, 86, 28300, 40000, 6050, 100, 1687, 93, 177, 160, 8.8,
-                    7.7],
-        "summary": ("Newton's cannonball: a ball thrown sideways above the air lands farther and farther away as it "
-                    "goes faster (11,700 km at 7.8 km/s); at 7.85 km/s it falls around Earth forever (an orbit, 86 "
-                    "minutes a lap); at 9 km/s the orbit is an ellipse with Earth off-centre; at 11.1 km/s it "
-                    "escapes."),
+        "numbers": [6700, 13400, 16800, 17400, 17700, 20000, 25000, 86, 243, 637, 1161, 85, 3080, 29032, 8849, 1687,
+                    93, 177, 100, 17100],
+        "summary": ("Newton's cannonball from the top of Mount Everest (no air): a pitch thrown sideways lands farther "
+                    "away as it goes faster (1,161 miles at 17,400 mph); at 17,700 mph it falls around Earth forever "
+                    "(an orbit, 85 minutes a lap); at 20,000 mph the orbit is an ellipse with Earth off-centre; at "
+                    "25,000 mph it escapes."),
         "beats": beats,
         "readouts": readouts,
         "intro_end": T(2.3),
