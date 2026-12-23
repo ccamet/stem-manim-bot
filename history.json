@@ -100,5 +100,14 @@
       "orbit": "right"
     },
     "title": "How Do Spinning Circles Draw Christmas?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "What Speed Puts You in Orbit?"
   }
 ]
