@@ -262,9 +262,12 @@ def _mat(name, color, rough=0.6, metal=0.0, emit=None, strength=0.0):
     return m
 
 
-def make_diver(pose):
-    """A simple explorer in an orange suit and white helmet, feet at the root, about 1.8 m tall."""
+def make_diver(pose, outfit="explorer"):
+    """A simple figure, feet at the root, about 1.8 m tall, facing -y: an explorer (blue suit, white helmet) or a
+    baseball pitcher (outfit="pitcher": white uniform, navy cap, brown glove, no team marks)."""
     from studio_rig import add_box, add_cylinder_between, add_sphere
+    if outfit == "pitcher":
+        return _make_pitcher(pose)
     suit = bpy.data.materials.get("Suit") or _mat("Suit", (0.06, 0.32, 0.85), 0.45)
     dark = bpy.data.materials.get("SuitDark") or _mat("SuitDark", (0.05, 0.05, 0.06), 0.5)
     white = bpy.data.materials.get("Helmet") or _mat("Helmet", (0.92, 0.93, 0.95), 0.18)
@@ -276,6 +279,8 @@ def make_diver(pose):
     for sx in (-1, 1):
         hip = (0.1 * sx, 0, 0.92)
         ankle = (0.34 * sx, 0, 0.12) if spread else (0.11 * sx, 0, 0.1)
+        if pose in ("windup", "throw"):  # stride: left foot ahead, right foot back
+            ankle = (0.15 * sx, (-0.32 if sx < 0 else 0.3), 0.1)
         knee = ((hip[0] + ankle[0]) / 2 + (0.03 * sx if spread else 0), -0.04, 0.52)
         parts += [add_cylinder_between("Thigh", hip, knee, 0.085, suit),
                   add_cylinder_between("Shin", knee, ankle, 0.07, suit),
@@ -283,6 +288,10 @@ def make_diver(pose):
                   add_box("Boot", (ankle[0], -0.05, ankle[2] - 0.04), (0.12, 0.28, 0.11), dark, 0.03)]
         sh = (0.25 * sx, 0, 1.45)
         hand = (0.78 * sx, -0.05, 1.9) if spread else (0.3 * sx, -0.02, 0.86)
+        if pose == "windup":  # throwing arm (right, +x) back and up, the other arm pointing ahead
+            hand = (0.35, 0.45, 1.75) if sx > 0 else (-0.35, -0.55, 1.45)
+        elif pose == "throw":  # follow-through: throwing arm forward and down
+            hand = (0.15, -0.62, 1.25) if sx > 0 else (-0.45, 0.25, 1.05)
         elbow = ((sh[0] + hand[0]) / 2, -0.06, (sh[2] + hand[2]) / 2 - (0.05 if spread else 0))
         parts += [add_cylinder_between("UpperArm", sh, elbow, 0.062, suit),
                   add_cylinder_between("Forearm", elbow, hand, 0.055, suit),
@@ -298,6 +307,54 @@ def make_diver(pose):
     v = add_sphere("Visor", (0, -0.085, 1.69), 0.13, visor, 32, 16)
     v.scale = (0.95, 0.72, 0.66)
     parts.append(v)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+def _make_pitcher(pose):
+    from studio_rig import add_box, add_cylinder_between, add_sphere
+    uni = bpy.data.materials.get("Uniform") or _mat("Uniform", (0.9, 0.9, 0.88), 0.6)
+    navy = bpy.data.materials.get("Navy") or _mat("Navy", (0.04, 0.07, 0.18), 0.5)
+    skin = bpy.data.materials.get("Skin") or _mat("Skin", (0.62, 0.42, 0.3), 0.5)
+    leather = bpy.data.materials.get("GloveLeather") or _mat("GloveLeather", (0.4, 0.2, 0.08), 0.45)
+    root = link(bpy.data.objects.new(f"Pitcher_{pose}", None))
+    parts = []
+    for sx in (-1, 1):
+        hip = (0.1 * sx, 0, 0.92)
+        ankle = (0.11 * sx, 0, 0.1)
+        if pose in ("windup", "throw"):
+            ankle = (0.15 * sx, (-0.38 if sx < 0 else 0.32), 0.1)
+        knee = ((hip[0] + ankle[0]) / 2, (ankle[1] * 0.5) - 0.05, 0.5)
+        parts += [add_cylinder_between("Thigh", hip, knee, 0.085, uni),
+                  add_cylinder_between("Shin", knee, ankle, 0.065, navy),  # long socks
+                  add_sphere("Knee", knee, 0.08, uni, 16, 8),
+                  add_box("Cleat", (ankle[0], ankle[1] - 0.05, ankle[2] - 0.04), (0.11, 0.27, 0.09), navy, 0.03)]
+        sh = (0.24 * sx, 0, 1.44)
+        hand = (0.3 * sx, -0.02, 0.86)
+        if pose == "windup":
+            hand = (0.4, 0.5, 1.72) if sx > 0 else (-0.3, -0.5, 1.4)
+        elif pose == "throw":
+            hand = (0.12, -0.65, 1.2) if sx > 0 else (-0.4, 0.2, 1.05)
+        elbow = ((sh[0] + hand[0]) / 2, (sh[1] + hand[1]) / 2 - 0.05, (sh[2] + hand[2]) / 2 - 0.05)
+        parts += [add_cylinder_between("UpperArm", sh, elbow, 0.06, uni),
+                  add_cylinder_between("Forearm", elbow, hand, 0.045, skin),
+                  add_sphere("Shoulder", sh, 0.08, uni, 16, 8)]
+        if sx < 0:
+            g = add_sphere("Glove", hand, 0.11, leather, 20, 10)
+            g.scale = (1.0, 0.6, 1.15)
+            parts.append(g)
+        else:
+            parts.append(add_sphere("Hand", hand, 0.05, skin, 16, 8))
+    parts += [add_box("Jersey", (0, 0, 1.2), (0.42, 0.24, 0.6), uni, 0.09),
+              add_box("Belt", (0, 0, 0.93), (0.4, 0.25, 0.06), navy, 0.02),
+              add_box("Piping", (0, -0.122, 1.2), (0.02, 0.01, 0.56), navy),
+              add_cylinder_between("Neck", (0, 0, 1.5), (0, 0, 1.58), 0.055, skin),
+              add_sphere("Head", (0, 0, 1.68), 0.12, skin, 32, 16)]
+    cap = add_sphere("Cap", (0, 0.0, 1.72), 0.128, navy, 32, 16)
+    cap.scale = (1.0, 1.0, 0.75)
+    brim = add_box("Brim", (0, -0.15, 1.74), (0.2, 0.12, 0.015), navy, 0.01)
+    parts += [cap, brim]
     for o in parts:
         o.parent = root
     return root
