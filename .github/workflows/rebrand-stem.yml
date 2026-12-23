@@ -20,6 +20,10 @@ on:
         description: "Title of the video posting next, for the on-screen follow line (blank = no line)"
         required: false
         default: ""
+      title:
+        description: "Replace the video's title (blank = keep the planned one)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -61,6 +65,7 @@ jobs:
           WATERMARK_YT: ${{ vars.WATERMARK_YT }}
           SERIES_NO: ${{ github.event.inputs.series_no }}
           NEXT_UP: ${{ github.event.inputs.next_up }}
+          TITLE_OVERRIDE: ${{ github.event.inputs.title }}
           STEM_NO_HISTORY: "1"
         run: python -u generate_manim.py finish
       - uses: actions/upload-artifact@v4

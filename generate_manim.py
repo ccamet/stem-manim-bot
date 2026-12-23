@@ -373,6 +373,10 @@ def missing_frames(total):
 # ------------------------------------------------------------------ finishing
 def step_finish():
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    override = os.environ.get("TITLE_OVERRIDE", "").strip()
+    if override:  # a re-made copy can take a fixed title (on screen, file name, caption title) without re-rendering
+        plan["text"]["title"] = override
+        PLAN.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     info = plan["info"]
     total, fps = info["frames"], info["fps"]
     miss = missing_frames(total)
