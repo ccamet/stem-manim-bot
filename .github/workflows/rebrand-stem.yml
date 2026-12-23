@@ -31,7 +31,7 @@ env:
 jobs:
   copies:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150  # long enough to render a few dozen missing frames
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
