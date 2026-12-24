@@ -126,5 +126,14 @@
       "side": "right"
     },
     "title": "How Fast Must You Throw to Orbit?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "How Fast to Miss Earth Forever?"
   }
 ]
