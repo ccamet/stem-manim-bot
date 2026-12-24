@@ -72,7 +72,69 @@ def _add_pluck(
     right[mask] += sig * r_gain
 
 
-def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "deep_space", accents=None) -> None:
+# ---------------- drums and hits for the beat-driven recipes (our own sounds) ----------------
+def _add_kick(left, right, t, start, amp=0.5, low=45.0, high=120.0, decay=0.22):
+    mask = (t >= start) & (t < start + decay * 6)
+    tm = t[mask] - start
+    f = low + (high - low) * np.exp(-tm / 0.035)
+    ph = 2.0 * np.pi * np.cumsum(f) / SR
+    sig = np.sin(ph) * np.exp(-tm / decay) * np.clip(tm / 0.002, 0, 1) * amp
+    left[mask] += sig
+    right[mask] += sig
+
+
+def _noise(n, seed):
+    return np.random.default_rng(seed).standard_normal(max(n, 8))[:n] if n > 0 else np.zeros(0)
+
+
+def _add_snare(left, right, t, start, amp=0.22, seed=1):
+    mask = (t >= start) & (t < start + 0.5)
+    tm = t[mask] - start
+    nz = _noise(tm.size, seed)
+    if nz.size < 8:
+        return
+    nz = nz - np.convolve(nz, np.ones(6) / 6.0, mode="same")  # brighter
+    sig = (0.7 * nz * np.exp(-tm / 0.09) + 0.5 * np.sin(2 * np.pi * 190 * tm) * np.exp(-tm / 0.05)) * amp
+    left[mask] += sig
+    right[mask] += sig
+
+
+def _add_tick(left, right, t, start, amp=0.06, pan=0.0, seed=2):
+    mask = (t >= start) & (t < start + 0.06)
+    tm = t[mask] - start
+    nz = _noise(tm.size, seed)
+    if nz.size < 8:
+        return
+    nz = nz - np.convolve(nz, np.ones(3) / 3.0, mode="same")
+    sig = nz * np.exp(-tm / 0.008) * amp
+    left[mask] += sig * np.sqrt(0.5 * (1 - pan))
+    right[mask] += sig * np.sqrt(0.5 * (1 + pan))
+
+
+def _add_hit(left, right, t, start, weight=1.0):
+    """Impact: bigger weight = lower, longer, louder."""
+    w = max(0.3, float(weight))
+    _add_kick(left, right, t, start, amp=0.35 + 0.25 * min(w, 2.0), low=60.0 / (0.7 + 0.3 * w), high=160.0,
+              decay=0.12 + 0.12 * min(w, 3.0))
+    mask = (t >= start) & (t < start + 1.5)
+    tm = t[mask] - start
+    nz = _noise(tm.size, int(start * 1000) % 9999)
+    k = max(2, int(4 * w))
+    if nz.size < 8:
+        return
+    nz = np.convolve(nz, np.ones(k) / k, mode="same")
+    sig = nz * np.exp(-tm / (0.05 + 0.06 * w)) * 0.18
+    left[mask] += sig
+    right[mask] += sig
+
+
+def _note(semis_from_a4):
+    return 440.0 * 2.0 ** (semis_from_a4 / 12.0)
+
+
+def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "deep_space", accents=None, cues=None) -> None:
+    """cues (optional, from the scene): {"hits": [[t, weight], ...], "levels": [[t, n], ...], "bell": t, "steps": [t, ...]}"""
+    cues = cues or {}
     n = int(SR * duration_sec)
     t = np.linspace(0.0, duration_sec, n, endpoint=False)
     left = np.zeros(n, dtype=np.float64)
@@ -83,7 +145,93 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
     e1 = _env_pad(t, 0.0, d * 0.65, fade=d * 0.20)
     e2 = _env_pad(t, d * 0.38, d * 0.62, fade=d * 0.20)
 
-    if mood_key == "hypnotic_pendulum":
+    if mood_key == "parade":
+        # 156 bpm, F minor, half-time drums, fast quiet 8ths; one hit exactly on each new thing (races, rankings)
+        beat = 60.0 / 156.0
+        prog = [(-16, -13, -9), (-20, -16, -13), (-18, -14, -11), (-17, -13, -10)]  # Fm, Db, Eb, C (A4 = 0)
+        bar = 4 * beat
+        for b in range(int(d / bar) + 1):
+            ch = prog[b % 4]
+            st = b * bar
+            if st >= d:
+                break
+            env = _env_pad(t, st, bar * 1.02, fade=0.08)
+            for s_ in ch:
+                _add_pad_voice(left, right, t, _note(s_ - 12), 0.07, env, detune=0.6)
+            _add_kick(left, right, t, st, amp=0.42)
+            _add_snare(left, right, t, st + 2 * beat, amp=0.16, seed=b)
+            for k in range(8):
+                _add_pluck(left, right, t, st + k * beat / 2, _note(ch[k % 3] + 12), amp=0.045, decay=0.12,
+                           pan=(-0.3 if k % 2 else 0.3), woody=True)
+        for h in cues.get("hits", []):
+            _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
+        accents = []
+
+    elif mood_key == "counting_up":
+        # 84 bpm, A minor, dry tick on every 8th, low note each bar, a new layer each time the count steps up
+        beat = 60.0 / 84.0
+        bar = 4 * beat
+        levels = sorted(cues.get("levels", [[0.0, 1]]))
+        def level_at(x):
+            n = 1
+            for tt, nn in levels:
+                if x >= tt:
+                    n = nn
+            return n
+        roots = [-12, -16, -19, -14]  # A, F, D, G (A4 = 0)
+        step = 0
+        steps = sorted(cues.get("steps", []))
+        for b in range(int(d / bar) + 2):
+            st = b * bar
+            if st >= d:
+                break
+            n = level_at(st)
+            step = sum(1 for x in steps if x <= st)
+            root = roots[b % 4] + min(step, 7)
+            _add_pluck(left, right, t, st, _note(root - 24), amp=0.20, decay=1.2)
+            for k in range(8):
+                _add_tick(left, right, t, st + k * beat / 2, amp=0.05 if k % 2 else 0.08, pan=(-0.2 if k % 2 else 0.2),
+                          seed=k)
+            if n >= 2:
+                env = _env_pad(t, st, bar * 1.05, fade=0.3)
+                for s_ in (0, 3, 7):
+                    _add_pad_voice(left, right, t, _note(root + s_ - 12), 0.05, env, detune=0.5)
+            if n >= 3:
+                for k in (0, 3, 6):
+                    _add_pluck(left, right, t, st + k * beat / 2, _note(root + 12 + (0, 7, 12)[k // 3]), amp=0.07,
+                               decay=0.35, pan=0.25)
+            if n >= 4:
+                _add_kick(left, right, t, st, amp=0.35)
+                _add_kick(left, right, t, st + 2 * beat, amp=0.30)
+            if n >= 5:
+                for k in range(4):
+                    _add_pluck(left, right, t, st + k * beat + beat / 2, _note(root + 19), amp=0.05, decay=0.25,
+                               pan=-0.3)
+        for h in cues.get("hits", []):
+            _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
+        accents = []
+
+    elif mood_key == "weightless":
+        # no beat: two wide chords, 12-15 s each, dipping through the middle; one long bell at the reveal
+        chords = [(-31, -19, -12, -7, -3, 2), (-31, -14, -10, -7, -2, 5)]  # D, G/D
+        span = 13.5
+        for k in range(int(d / span) + 1):
+            st = k * span - 1.0
+            env = _env_pad(t, max(0.0, st), span + 2.0, fade=3.0)
+            for i, s_ in enumerate(chords[k % 2]):
+                _add_pad_voice(left, right, t, _note(s_), 0.11 if i < 2 else 0.07, env, detune=0.55)
+                _add_pad_voice(left, right, t, _note(s_ + 12), 0.03, env, detune=0.9)
+        shape = 1.0 - 0.45 * np.exp(-((t - d * 0.5) / (d * 0.2)) ** 2)
+        left *= shape
+        right *= shape
+        for b in ([cues["bell"]] if cues.get("bell") is not None else []) + list(cues.get("bells", [])):
+            _add_pluck(left, right, t, float(b), _note(5), amp=0.16, decay=3.5, pan=-0.2)
+            _add_pluck(left, right, t, float(b) + 0.03, _note(12), amp=0.08, decay=3.0, pan=0.2)
+        for h in cues.get("hits", []):
+            _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
+        accents = []
+
+    elif mood_key == "hypnotic_pendulum":
         # Crisp 120-BPM marimba/crystal pulse for pendulums, waves, dominoes, and races
         for f, a in [(110.0, 0.22), (220.0, 0.11), (329.63, 0.09)]:
             _add_pad_voice(left, right, t, f, a, e1, detune=0.32)

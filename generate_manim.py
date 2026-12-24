@@ -394,7 +394,7 @@ def step_finish():
     wav = OUT / "bgm.wav"
     accents = sorted({round(b["t0"], 2) for b in info.get("beats", [])})
     generate_soundtrack(str(wav), duration_sec=dur, mood=(plan.get("meta") or {}).get("mood", "wonder_crystal"),
-                        accents=accents)
+                        accents=accents, cues=info.get("sound"))
 
     import multiprocessing as mp
     os.environ["STEM_HANDLE_OFF"] = "1"  # compose once without the handle; each copy gets its own below
