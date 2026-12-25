@@ -1,0 +1,26 @@
+name: Fetch Earth relief assets
+
+# Downloads NASA Visible Earth colour + topography (public domain) and attaches the cut pieces to the
+# "assets-earth" release, because the Claude sandbox can't reach NASA's image server.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q pillow
+      - run: python tools/fetch_earth_relief.py
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view assets-earth >/dev/null 2>&1 || gh release create assets-earth --title "Earth relief assets" --notes "NASA Visible Earth: Blue Marble Next Generation with topography (July 2004) and GEBCO topography. Public domain (NASA)."
+          gh release upload assets-earth out/* --clobber
