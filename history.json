@@ -143,5 +143,13 @@
       "snow": "day"
     },
     "title": "Is the Shortest Slide the Fastest?"
+  },
+  {
+    "date": "2026-12-25",
+    "scene": "domino_tower",
+    "params": {
+      "ground": "salt_flat"
+    },
+    "title": "How Many Dominoes Reach Mount Everest?"
   }
 ]
