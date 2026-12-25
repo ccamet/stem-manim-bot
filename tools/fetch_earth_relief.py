@@ -2,7 +2,7 @@
 
 Blue Marble Next Generation with topography (July 2004) for colour and NASA's GEBCO-based topography map for
 heights. Writes to out/: earth_8k.jpg + earth_elev_8k.png (whole globe) and the region crops
-asia_color.jpg + asia_elev.png (lon 70E-120E, lat 5N-45N, 60 px per degree)."""
+asia_color.jpg + asia_elev.png (lon 55E-105E, lat 10N-45N, 60 px per degree)."""
 import os, sys, urllib.request
 from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
@@ -29,7 +29,7 @@ W, H = imgs["color"].size
 imgs["color"].convert("RGB").resize((8192, 4096), Image.LANCZOS).save("out/earth_8k.jpg", quality=92)
 imgs["elev"].convert("L").resize((8192, 4096), Image.LANCZOS).save("out/earth_elev_8k.png")
 ppd = W / 360.0
-box = (int((180 + 70) * ppd), int((90 - 45) * ppd), int((180 + 120) * ppd), int((90 - 5) * ppd))
+box = (int((180 + 55) * ppd), int((90 - 45) * ppd), int((180 + 105) * ppd), int((90 - 10) * ppd))
 imgs["color"].convert("RGB").crop(box).save("out/asia_color.jpg", quality=93)
 imgs["elev"].convert("L").crop(box).save("out/asia_elev.png")
 for f in sorted(os.listdir("out")):
