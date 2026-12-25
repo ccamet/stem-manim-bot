@@ -1,0 +1,62 @@
+{
+ "info": {
+  "beats": [
+   {
+    "t0": 2.6,
+    "t1": 5.9,
+    "style": "badge",
+    "text": "EACH ONE 1.5X BIGGER",
+    "sub": "A domino can topple one 1.5x its size",
+    "y": 1460
+   },
+   {
+    "t0": 12.200000000000001,
+    "t1": 14.45,
+    "style": "kicker",
+    "text": "TALLER THAN A SODA CAN",
+    "y": 1500,
+    "color": "#FDE68A"
+   },
+   {
+    "t0": 19.099999999999998,
+    "t1": 21.349999999999998,
+    "style": "kicker",
+    "text": "TALLER THAN A GROWN-UP",
+    "y": 1500,
+    "color": "#FDE68A"
+   },
+   {
+    "t0": 22.999999999999996,
+    "t1": 25.249999999999996,
+    "style": "kicker",
+    "text": "TALLER THAN A HOUSE",
+    "y": 1500,
+    "color": "#FDE68A"
+   },
+   {
+    "t0": 27.649999999999995,
+    "t1": 29.899999999999995,
+    "style": "kicker",
+    "text": "AS TALL AS A 12-STORY BUILDING",
+    "y": 1500,
+    "color": "#FDE68A"
+   },
+   {
+    "t0": 35.29999999999999,
+    "t1": 37.54999999999999,
+    "style": "kicker",
+    "text": "TALLER THAN THE TALLEST BUILDING ON EARTH",
+    "y": 1500,
+    "color": "#FDE68A"
+   },
+   {
+    "t0": 42.19999999999998,
+    "t1": 44.44999999999998,
+    "style": "kicker",
+    "text": "TALLER THAN MOUNT EVEREST",
+    "y": 1500,
+    "color": "#FDE68A"
+   }
+  ]
+ }
+}
