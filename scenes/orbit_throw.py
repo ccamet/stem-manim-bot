@@ -29,6 +29,18 @@ DUR = 45.0
 MPH = 1.609344 / 3600.0           # km/s per mph
 V_CIRC = math.sqrt(MU / R0)       # 7.90 km/s = 17,681 mph
 V_ESC = math.sqrt(2 * MU / R0)    # 11.18 km/s = 25,005 mph
+EVEREST = (27.9881, 86.9250)      # summit, degrees N / E
+BEARING = 213.0                   # throw direction: south-west, over Nepal's lowlands and the Ganges plain into India
+RELIEF_X = 4.0                    # on the terrain map, heights (ground and ball) are drawn 4x taller
+MAPC = (0.0, 0.0, -90000.0)       # terrain map set, 1 unit = 1 km; sea level at Everest's foot sits here
+
+
+def _geo():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("geo_relief", Path(__file__).with_name("geo_relief.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 META = {
     "id": "orbit_throw",
@@ -190,7 +202,8 @@ def earth_material():
     n, L = nt.nodes, nt.links
     b = n.get("Principled BSDF")
     img = n.new("ShaderNodeTexImage")
-    img.image = bpy.data.images.load(str(ASSETS / "earth_nasa.jpg"))
+    big = ASSETS / "earth_8k.jpg"
+    img.image = bpy.data.images.load(str(big if big.exists() else ASSETS / "earth_nasa.jpg"))
     L.new(img.outputs["Color"], b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.7
     lw = n.new("ShaderNodeLayerWeight")
@@ -230,6 +243,91 @@ def trail_curve(name, samples, color, radius=0.016):
         if em is not None:
             break
     return o, cd, em
+
+
+def curve_from_points(name, pts, color, radius=0.01, strength=5.0):
+    cd = bpy.data.curves.new(name=name, type="CURVE")
+    cd.dimensions = "3D"
+    cd.bevel_depth = radius
+    cd.bevel_resolution = 2
+    sp = cd.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for i, q in enumerate(pts):
+        sp.points[i].co = (float(q[0]), float(q[1]), float(q[2]), 1.0)
+    o = link(bpy.data.objects.new(name, cd))
+    mat = make_emissive_material(f"{name}_Mat", color, strength)
+    assign(o, mat)
+    em = None
+    for nd in mat.node_tree.nodes:
+        for key in ("Emission Strength", "Strength"):
+            if key in nd.inputs and not nd.inputs[key].is_linked:
+                em = nd.inputs[key]
+                break
+        if em is not None:
+            break
+    return o, cd, em
+
+
+def map_point(a, alt_km, c=0.0):
+    """Throw-plane angle a (rad from Everest) and height above sea level (km) -> point on the terrain map."""
+    rr = R_KM + RELIEF_X * alt_km
+    return (MAPC[0] + rr * math.sin(a) * math.cos(c), MAPC[1] + rr * math.sin(c),
+            MAPC[2] - R_KM + rr * math.cos(a) * math.cos(c))
+
+
+def build_map(G, M, elev):
+    """NASA colour + topography draped on a patch of the real-size Earth around the throw line (heights x4)."""
+    import numpy as np
+    s = np.arange(-260.0, 2160.1, 2.5)
+    n = np.arange(-520.0, 520.1, 2.5)
+    S, N = np.meshgrid(s, n, indexing="xy")
+    a, c = S / R_KM, N / R_KM
+    d = np.stack([np.sin(a) * np.cos(c), np.sin(c), np.cos(a) * np.cos(c)], -1)
+    lat, lon = G.vec_geo(d @ M)
+    h = elev(lat, lon) / 1000.0
+    P = d * (R_KM + RELIEF_X * h)[..., None]
+    P[..., 2] -= R_KM
+    P += np.array(MAPC)
+    u, v = G.crop_uv(lat, lon)
+    ny, nx = S.shape
+    me = bpy.data.meshes.new("Terrain")
+    me.vertices.add(nx * ny)
+    me.vertices.foreach_set("co", P.reshape(-1).astype(np.float32))
+    idx = np.arange(nx * ny).reshape(ny, nx)
+    q = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
+    nf = len(q)
+    me.loops.add(nf * 4)
+    me.loops.foreach_set("vertex_index", q.reshape(-1).astype(np.int32))
+    me.polygons.add(nf)
+    me.polygons.foreach_set("loop_start", np.arange(0, nf * 4, 4, dtype=np.int32))
+    me.update(calc_edges=True)
+    uvl = me.uv_layers.new(name="UV")
+    uvs = np.stack([u, v], -1).reshape(-1, 2)[q.reshape(-1)]
+    uvl.data.foreach_set("uv", uvs.reshape(-1).astype(np.float32))
+    me.polygons.foreach_set("use_smooth", np.ones(nf, dtype=bool))
+    me.validate()
+    ob = link(bpy.data.objects.new("Terrain", me))
+    mat = bpy.data.materials.new("TerrainMat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    b = nt.nodes.get("Principled BSDF")
+    img = nt.nodes.new("ShaderNodeTexImage")
+    col = ASSETS / "asia_color.jpg"
+    if col.exists():
+        img.image = bpy.data.images.load(str(col))
+    img.extension = "EXTEND"
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    uvn.uv_map = "UV"
+    nt.links.new(uvn.outputs["UV"], img.inputs["Vector"])
+    hsv = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv.inputs["Saturation"].default_value = 1.15
+    hsv.inputs["Value"].default_value = 1.35
+    nt.links.new(img.outputs["Color"], hsv.inputs["Color"])
+    nt.links.new(hsv.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.9
+    ob.data.materials.append(mat)
+    # a soft blue haze shell over the map (the air seen from above)
+    return ob
 
 
 SUMMIT = (0.0, -3000.0, 0.0)      # the summit close-ups (1 unit = 1 m)
@@ -483,7 +581,16 @@ def build(params=None):
     earth = smooth(bpy.context.active_object)
     earth.name = "Earth"
     earth.data.materials.append(earth_material())
-    earth.rotation_euler = (0.0, 0.0, math.radians(200))
+    import numpy as np
+    from mathutils import Matrix
+    G = _geo()
+    Mg = G.frame(*EVEREST, BEARING)   # real geography: Everest on top, the throw heading south-west along +x
+    earth.rotation_euler = Matrix(Mg.tolist()).to_euler()
+    elev = G.Elev()
+
+    def ground_km(a):
+        lat, lon = G.vec_geo(np.array([math.sin(a), 0.0, math.cos(a)]) @ Mg)
+        return float(elev(lat, lon)) / 1000.0, float(lat), float(lon)
     # a thin glowing shell = the air; the launch point sits just above it
     bpy.ops.mesh.primitive_uv_sphere_add(radius=R * 1.012, segments=128, ring_count=64)
     air = smooth(bpy.context.active_object)
@@ -533,10 +640,69 @@ def build(params=None):
     # every throw: its path (drawn at the real pace) and where the ball is
     data = []
     for i, (v, t_launch, t_show, col) in enumerate(THROWS):
-        samples, kind, end = fly(v)
-        ob, cd, em = trail_curve(f"Path{i}", samples, col)
-        data.append({"v": v, "t0": t_launch, "show": t_show, "col": col, "samples": samples, "kind": kind,
-                     "end": end, "ob": ob, "cd": cd, "em": em})
+        samples, kind, end = fly(v, n=2400)
+        land = None
+        if kind == "land":
+            # the ball comes down where its height meets the real ground (NASA topography), not at sea level
+            for k in range(1, len(samples)):
+                t1_, x1, z1 = samples[k]
+                a1 = math.atan2(x1, z1)
+                if a1 * R_KM < 5.0:
+                    continue
+                g1 = ground_km(a1)[0]
+                if math.hypot(x1, z1) - R_KM <= g1:
+                    t0_, x0, z0 = samples[k - 1]
+                    g0 = ground_km(math.atan2(x0, z0))[0]
+                    h0, h1 = math.hypot(x0, z0) - R_KM - g0, math.hypot(x1, z1) - R_KM - g1
+                    w = h0 / max(1e-9, h0 - h1)
+                    end = t0_ + (t1_ - t0_) * w
+                    break
+            samples = [at(samples, min(1.0, end / samples[-1][0]) * j / 600) for j in range(601)]
+            al = math.atan2(samples[-1][1], samples[-1][2])
+            gk, lat, lon = ground_km(al)
+            land = {"km": al * R_KM, "lat": lat, "lon": lon, "ground_m": gk * 1000.0}
+            print(f"[orbit] throw {i}: {v / MPH:,.0f} mph lands {al * R_KM / 1.609344:,.0f} mi away at "
+                  f"{lat:.2f}N {lon:.2f}E, ground {gk * 1000:.0f} m, flight {end:.0f} s")
+        else:
+            samples = [at(samples, j / 600) for j in range(601)]
+        ob, cd, em = trail_curve(f"Path{i}", samples, col, radius=0.006)
+        hob, hcd, hem = trail_curve(f"Head{i}", samples, (1.0, 0.97, 0.9), radius=0.012)
+        d = {"v": v, "t0": t_launch, "show": t_show, "col": col, "samples": samples, "kind": kind,
+             "end": end, "ob": ob, "cd": cd, "em": em, "hob": hob, "hcd": hcd, "hem": hem, "land": land}
+        if land is not None:
+            mp = [map_point(math.atan2(x, z), math.hypot(x, z) - R_KM) for _, x, z in samples]
+            d["mpts"] = mp
+            d["mob"], d["mcd"], d["mem"] = curve_from_points(f"MapPath{i}", mp, col, 1.0, 5.0)
+            d["mhob"], d["mhcd"], d["mhem"] = curve_from_points(f"MapHead{i}", mp, (1.0, 0.97, 0.9), 2.0, 14.0)
+        data.append(d)
+    terrain = build_map(G, Mg, elev)
+    map_objs = [terrain]
+    # landing markers on the map: a glowing ring on the ground and a thin beam, plus a dust flash on impact
+    map_marks = []
+    for i, d in enumerate(data):
+        if d["land"] is None:
+            continue
+        L_ = d["land"]["km"]
+        q = d["mpts"][-1]
+        al = math.atan2(d["samples"][-1][1], d["samples"][-1][2])
+        mk = link(bpy.data.objects.new(f"Mark{i}", None))
+        mk.location = q
+        mk.rotation_euler = (0, al, 0)
+        bpy.ops.mesh.primitive_torus_add(major_radius=1.0, minor_radius=0.08, major_segments=64, minor_segments=8)
+        ring = bpy.context.active_object
+        assign(ring, make_emissive_material(f"MarkRing{i}", d["col"], 12.0))
+        ring.parent = mk
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.025, depth=1.0, location=(0, 0, 0.5))
+        beam = bpy.context.active_object
+        assign(beam, make_emissive_material(f"MarkBeam{i}", d["col"], 10.0))
+        beam.parent = mk
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=24, ring_count=12)
+        dust = smooth(bpy.context.active_object)
+        assign(dust, make_emissive_material(f"MarkDust{i}", (1.0, 0.75, 0.45), 6.0))
+        dust.parent = mk
+        size = max(6.0, 0.045 * L_)
+        map_marks.append((d, mk, ring, beam, dust, size))
+        map_objs += [d["mob"], d["mhob"]]
     circ = data[CIRC]
 
     ball, ball_glow = make_baseball()
@@ -621,18 +787,54 @@ def build(params=None):
             return sph(az0 + (az1 - az0) * e, el0 + (el1 - el0) * e, d0 + (d1 - d0) * e, tg), tg, lens, "peak"
         return fn
 
+    def map_ball(i, t):
+        d = data[i]
+        u = min(1.0, max(0.0, (t - d["t0"]) / d["show"]))
+        k = u * (len(d["mpts"]) - 1)
+        j = min(len(d["mpts"]) - 2, int(k))
+        w = k - j
+        return tuple(a + (b - a) * w for a, b in zip(d["mpts"][j], d["mpts"][j + 1])), u
+
+    def map_shot(i, side=0.35, lens=28):
+        """Chase the ball low over the real ground, then rise to look straight down on where it landed."""
+        def fn(t, u_shot):
+            d = data[i]
+            L_ = max(80.0, d["land"]["km"])
+            pos, u = map_ball(i, t)
+            a = math.atan2(pos[0] - MAPC[0], pos[2] - MAPC[2] + R_KM)
+            up = (math.sin(a), 0.0, math.cos(a))
+            fwd = (math.cos(a), 0.0, -math.sin(a))
+            back, hgt, ahead = 0.30 * L_, 0.16 * L_, 0.30 * L_
+            cam = tuple(p_ - f_ * back + u_ * hgt + s_ * side * back
+                        for p_, f_, u_, s_ in zip(pos, fwd, up, (0.0, -1.0, 0.0)))
+            tg = tuple(p_ + f_ * ahead for p_, f_ in zip(pos, fwd))
+            land_t = d["t0"] + d["show"]
+            if t > land_t:  # rise over the landing spot and look down on the whole throw
+                e = smoothstep((t - land_t) / 0.9)
+                q = d["mpts"][-1]
+                al = math.atan2(q[0] - MAPC[0], q[2] - MAPC[2] + R_KM)
+                upl = (math.sin(al), 0.0, math.cos(al))
+                fwl = (math.cos(al), 0.0, -math.sin(al))
+                mid = tuple(MAPC[k] + (d["mpts"][0][k] - MAPC[k]) * 0.35 + (q[k] - MAPC[k]) * 0.65 for k in range(3))
+                cam2 = tuple(m_ + u2 * 0.95 * L_ - f2 * 0.25 * L_ + s2 * 0.12 * L_
+                             for m_, u2, f2, s2 in zip(mid, upl, fwl, (0.0, -1.0, 0.0)))
+                cam = tuple(c1 + (c2 - c1) * e for c1, c2 in zip(cam, cam2))
+                tg = tuple(t1 + (t2 - t1) * e for t1, t2 in zip(tg, mid))
+            return cam, tg, lens, "map"
+        return fn
+
     WIDE = shot(-4, 4, 6, 8, 17.5, 16.8, (0.0, 0.0, -0.1))
     SHOTS = [  # hard cuts; globe paths lie in the y = 0 plane, the camera looks at it face-on from -y
         (0.0, 2.4, WIDE),                                                           # hook: in orbit
         (2.4, 3.7, peak_shot(-120, -110, 6, 8, 28.0, 24.0)),                        # Everest above the clouds
         (3.7, 4.9, summit_shot(-150, -135, 8, 5, 4.2, 3.4)),                        # the pitcher, wind-up
-        (4.9, 7.0, shot(4, 0, 5, 4, 2.6, 2.4, (0.35, 0, 3.0))),                     # 470 km
+        (4.9, 7.0, map_shot(0)),                                                    # the first throw over the map
         (7.0, 7.7, summit_shot(-30, -40, 4, 6, 3.0, 2.8, 1.5, 28)),                 # again, faster
-        (7.7, 10.3, shot(-4, 2, 5, 4, 3.8, 3.5, (0.65, 0, 2.95))),                  # 1,340 km
+        (7.7, 10.3, map_shot(1, -0.35)),
         (10.3, 11.0, summit_shot(-100, -92, 15, 12, 3.4, 3.2, 1.4, 30)),            # faster
-        (11.0, 13.6, shot(5, 0, 6, 5, 6.0, 5.6, (1.2, 0, 2.6))),                    # 3,710 km
+        (11.0, 13.6, map_shot(2)),
         (13.6, 14.6, summit_shot(150, 140, 6, 8, 3.6, 3.3, 1.3, 30)),               # 7.8 km/s
-        (14.6, 18.6, shot(-4, 2, 5, 4, 12.5, 12.0, (0.9, 0, 0.5))),                 # 11,700 km
+        (14.6, 18.6, map_shot(3, -0.3)),
         (18.6, 19.5, summit_shot(-60, -70, 2, 3, 2.4, 2.1, 1.6, 26)),               # 7.85 km/s
         (19.5, 25.0, shot(4, -4, 8, 6, 17.0, 16.5, (0.0, 0, -0.1))),                # the circle
         (25.0, 27.6, shot(8, 3, 8, 6, 12.0, 14.0, (0.8, 0, 0.8))),                  # faster: it climbs
@@ -701,7 +903,7 @@ def build(params=None):
             ob.keyframe_insert(k, frame=f)
 
         # each set is only visible in its own shots (the planes and the big Earth would show behind the globe)
-        for objs, name in ((summit_objs, "summit"), (peak_objs, "peak")):
+        for objs, name in ((summit_objs, "summit"), (peak_objs, "peak"), (map_objs, "map")):
             for o in objs:
                 o.hide_render = where != name
                 o.keyframe_insert("hide_render", frame=f)
@@ -721,6 +923,10 @@ def build(params=None):
                 pos = (hp[0] + 160.0 * (t - d["t0"]), hp[1], hp[2] + 6.0 * (t - d["t0"]))
             sc = 0.06  # a baseball is 7.4 cm across; drawn a bit bigger so it reads
             ball_glow.hide_render = t < d["t0"]
+        elif where == "map":
+            pos, _u = map_ball(cur, t)
+            sc = math.dist(loc, pos) * 0.0045
+            ball_glow.hide_render = False
         elif where == "peak":
             pos = (PEAKW[0], PEAKW[1], peak_top + 1.0)
             sc = 0.0001
@@ -737,21 +943,60 @@ def build(params=None):
         ball.keyframe_insert("location", frame=f)
         ball_light.keyframe_insert("location", frame=f)
         ending = t < 2.4 or t >= 39.6
+        dview = math.dist(loc, tgt)
+        g_rad = min(0.02, max(0.0012, 0.00045 * dview))   # thin lines that stay thin at every distance
+        m_rad = 0.0011 * dview
         for i, d in enumerate(data):
             if ending:
-                fac, shown, bright = (1.0, i == CIRC, 5.0)
+                fac, shown, bright, hu = (1.0, i == CIRC, 4.0, (HOOK_PHASE + HOOK_RATE * (t if t < 2.4 else t - DUR)) % 1.0)
             else:
                 u = (t - d["t0"]) / d["show"]
                 fac = min(1.0, max(0.0, u))
                 shown = u > 0
-                bright = 5.0 if i == cur else 1.6
+                bright = 4.0 if i == cur else 1.2
+                hu = (u % 1.0 if u > 1 else u) if d["kind"] == "orbit" else fac
+            head_on = shown and i == cur and (d["kind"] != "land" or fac < 1.0)
             d["cd"].bevel_factor_end = max(0.0005, fac)
-            d["cd"].keyframe_insert("bevel_factor_end", frame=f)
-            d["ob"].hide_render = not shown
-            d["ob"].keyframe_insert("hide_render", frame=f)
+            d["cd"].bevel_depth = g_rad
+            d["hcd"].bevel_factor_start = max(0.0, hu - 0.06)
+            d["hcd"].bevel_factor_end = max(0.0006, hu)
+            d["hcd"].bevel_depth = g_rad * 2.0
+            for cdx in (d["cd"], d["hcd"]):
+                for k in ("bevel_factor_end", "bevel_depth", "bevel_factor_start"):
+                    cdx.keyframe_insert(k, frame=f)
+            d["ob"].hide_render = not shown or where == "map"
+            d["hob"].hide_render = not head_on or where == "map"
+            for o in (d["ob"], d["hob"]):
+                o.keyframe_insert("hide_render", frame=f)
             if d["em"] is not None:
                 d["em"].default_value = bright
                 d["em"].keyframe_insert("default_value", frame=f)
+            if "mcd" in d:
+                d["mcd"].bevel_factor_end = max(0.0005, fac)
+                d["mcd"].bevel_depth = m_rad
+                d["mhcd"].bevel_factor_start = max(0.0, fac - 0.08)
+                d["mhcd"].bevel_factor_end = max(0.0006, fac)
+                d["mhcd"].bevel_depth = m_rad * 2.0
+                for cdx in (d["mcd"], d["mhcd"]):
+                    for k in ("bevel_factor_end", "bevel_depth", "bevel_factor_start"):
+                        cdx.keyframe_insert(k, frame=f)
+                d["mob"].hide_render = where != "map" or not shown
+                d["mhob"].hide_render = where != "map" or not (shown and fac < 1.0)
+                for o in (d["mob"], d["mhob"]):
+                    o.keyframe_insert("hide_render", frame=f)
+                if d["mem"] is not None:
+                    d["mem"].default_value = 5.0 if i == cur else 1.5
+                    d["mem"].keyframe_insert("default_value", frame=f)
+        for d, mk, ring, beam, dust, size in map_marks:
+            k = t - (d["t0"] + d["show"])
+            on = where == "map" and k >= 0 and not ending
+            mk.scale = (1, 1, 1) if on else (0, 0, 0)
+            ring.scale = [size * (0.6 + 0.4 * smoothstep(k / 0.5))] * 3 if on else [0] * 3
+            beam.scale = (size * 0.5, size * 0.5, size * 2.2 * smoothstep(k / 0.4)) if on else (0, 0, 0)
+            ds = size * 1.6 * math.sqrt(min(1.0, k / 0.9)) * (1 - min(1.0, k / 0.9)) if on else 0.0
+            dust.scale = (ds, ds, ds * 0.35)
+            for o in (mk, ring, beam, dust):
+                o.keyframe_insert("scale", frame=f)
 
         for d, b, core, ring, big in bursts:
             k = (t - d["t0"]) / 0.5
@@ -776,7 +1021,9 @@ def build(params=None):
     for ob in (cam, aim, cam_data, ball, ball_light):
         set_linear(ob)
     for d in data:
-        set_linear(d["cd"])
+        for k in ("cd", "hcd", "mcd", "mhcd"):
+            if k in d:
+                set_linear(d[k])
 
     # ---------------- overlay ----------------
     def T(x):
@@ -785,6 +1032,7 @@ def build(params=None):
     def mph(v):
         return int(round(v / MPH / 100.0) * 100)  # 17,681 -> 17,700; 25,005 -> 25,000
 
+    MI = {i: int(round(d["land"]["km"] / 1.609344)) for i, d in enumerate(data) if d["land"]}
     top_vals, sub_vals = [], []
     for f in range(1, frames + 1):
         t = story_of((f - 1) / fps)
@@ -801,8 +1049,7 @@ def build(params=None):
         if u <= 0:
             sub_vals.append(f"{round(mph(d['v']) / 100)}X A 100 MPH FASTBALL")
         elif d["kind"] == "land" and u >= 1:
-            miles = math.atan2(d["samples"][-1][1], d["samples"][-1][2]) * R_KM / 1.609344
-            sub_vals.append(f"LANDED {int(round(miles)):,} MILES AWAY")
+            sub_vals.append(f"LANDED {MI[cur]:,} MILES AWAY")
         elif d["kind"] == "escape":
             r = (math.hypot(*at(d["samples"], u)[1:]) - R_KM) / 1.609344
             sub_vals.append(f"{int(round(r / 100.0) * 100):,} MILES UP  ·  FLYING {clock(fl)}")
@@ -815,10 +1062,10 @@ def build(params=None):
         {"t0": T(2.5), "t1": T(3.65), "style": "badge", "text": "MOUNT EVEREST",
          "sub": "29,032 ft. Pretend there's no air", "y": 1460, "color": "#E0F2FE"},
         {"t0": T(3.8), "t1": T(4.85), "style": "kicker", "text": "PITCH IT SIDEWAYS", "y": 1500},
-        {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": "86 MILES. FASTER!", "y": 1500, "color": "#FDBA74"},
-        {"t0": T(9.2), "t1": T(10.5), "style": "kicker", "text": "243 MILES", "y": 1500, "color": "#FDBA74"},
+        {"t0": T(6.0), "t1": T(6.95), "style": "kicker", "text": f"{MI[0]} MILES. FASTER!", "y": 1500, "color": "#FDBA74"},
+        {"t0": T(9.2), "t1": T(10.5), "style": "kicker", "text": f"{MI[1]} MILES", "y": 1500, "color": "#FDBA74"},
         {"t0": T(11.2), "t1": T(13.5), "style": "kicker", "text": "THE GROUND CURVES AWAY UNDER IT", "y": 1500},
-        {"t0": T(17.2), "t1": T(18.55), "style": "kicker", "text": "1,161 MILES. SO CLOSE", "y": 1500,
+        {"t0": T(17.2), "t1": T(18.55), "style": "kicker", "text": f"{MI[3]:,} MILES. SO CLOSE", "y": 1500,
          "color": "#FDE68A"},
         {"t0": T(19.5), "t1": T(21.0), "style": "kicker", "text": "177 TIMES A 100 MPH FASTBALL", "y": 1500,
          "color": "#67E8F9"},
@@ -841,7 +1088,8 @@ def build(params=None):
             if a0 <= t < a1 or (a1 == SHOTS[-1][1] and t >= a0):
                 res = fn(t, 0.0)
         where = res[3] if len(res) > 3 else "globe"
-        note_vals[f - 1] = "HEIGHTS AND BALL DRAWN BIGGER TO BE SEEN" if (where == "globe" and 4.9 <= t < 39.6) else ""
+        note_vals[f - 1] = ("HEIGHTS DRAWN 4X TALLER, BALL DRAWN BIGGER" if where == "map" else
+                            "HEIGHTS AND BALL DRAWN BIGGER TO BE SEEN" if (where == "globe" and 4.9 <= t < 39.6) else "")
     readouts = [
         {"t0": T(2.5), "t1": T(36.0), "values": top_vals, "fmt": "{}", "y": 330, "size": 108, "color": "#FFFFFF",
          "label": "THROW SPEED"},
@@ -851,7 +1099,7 @@ def build(params=None):
     return {
         "frames": frames,
         "fps": fps,
-        "numbers": [6700, 13400, 16800, 17400, 17700, 20000, 25000, 86, 243, 637, 1161, 85, 3080, 29032, 8849, 1687,
+        "numbers": [6700, 13400, 16800, 17400, 17700, 20000, 25000, *MI.values(), 85, 3080, 29032, 8849, 1687,
                     93, 177, 100, 17100],
         "summary": ("Newton's cannonball from the top of Mount Everest (no air): a pitch thrown sideways lands farther "
                     "away as it goes faster (1,161 miles at 17,400 mph); at 17,700 mph it falls around Earth forever "
