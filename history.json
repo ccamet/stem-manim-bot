@@ -159,5 +159,13 @@
       "view": "default"
     },
     "title": "Where Does Halley's Comet Go Until 2061?"
+  },
+  {
+    "date": "2026-12-25",
+    "scene": "halley_comet",
+    "params": {
+      "view": "default"
+    },
+    "title": "Why Does Halley's Comet Take 76 Years?"
   }
 ]
