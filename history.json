@@ -83,5 +83,65 @@
       "side": "left"
     },
     "title": "What If You Jumped Through Earth?"
+  },
+  {
+    "date": "2026-12-22",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "Can You Throw a Ball Into Orbit?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "christmas_circles",
+    "params": {
+      "orbit": "right"
+    },
+    "title": "How Do Spinning Circles Draw Christmas?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "What Speed Puts You in Orbit?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "christmas_circles",
+    "params": {
+      "orbit": "left"
+    },
+    "title": "Can Spinning Circles Draw Christmas Shapes?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "How Fast Must You Throw to Orbit?"
+  },
+  {
+    "date": "2026-12-23",
+    "scene": "orbit_throw",
+    "params": {
+      "glow": "cyan",
+      "side": "right"
+    },
+    "title": "How Fast to Miss Earth Forever?"
+  },
+  {
+    "date": "2026-12-24",
+    "scene": "slide_race",
+    "params": {
+      "snow": "day"
+    },
+    "title": "Is the Shortest Slide the Fastest?"
   }
 ]

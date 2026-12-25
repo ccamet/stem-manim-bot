@@ -373,6 +373,10 @@ def missing_frames(total):
 # ------------------------------------------------------------------ finishing
 def step_finish():
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    override = os.environ.get("TITLE_OVERRIDE", "").strip()
+    if override:  # a re-made copy can take a fixed title (on screen, file name, caption title) without re-rendering
+        plan["text"]["title"] = override
+        PLAN.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     info = plan["info"]
     total, fps = info["frames"], info["fps"]
     miss = missing_frames(total)
@@ -390,7 +394,7 @@ def step_finish():
     wav = OUT / "bgm.wav"
     accents = sorted({round(b["t0"], 2) for b in info.get("beats", [])})
     generate_soundtrack(str(wav), duration_sec=dur, mood=(plan.get("meta") or {}).get("mood", "wonder_crystal"),
-                        accents=accents)
+                        accents=accents, cues=info.get("sound"))
 
     import multiprocessing as mp
     os.environ["STEM_HANDLE_OFF"] = "1"  # compose once without the handle; each copy gets its own below

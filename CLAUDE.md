@@ -76,9 +76,19 @@ still work).
   earth_tunnel (fall through a pole-to-pole tunnel in a cutaway Earth, motion integrated through a simplified PREM:
   gravity rises ~8% to the core boundary then fades, ~35,000 km/h at the centre, 38 min to the other side vs 42 for a
   uniform Earth (Klotz 2015); live clock + speed + gravity %; loops at the centre crossing).
+  orbit_throw (Newton's cannonball, RK4 with GM 398,600: thrown sideways from 100 km up, 3/6/7.5/7.8 km/s land
+  470/1,340/3,710/11,700 km away, 7.85 km/s = circular orbit (86 min), 9 km/s = ellipse with Earth off-centre,
+  11.1 km/s escapes; low heights drawn up to 3.1x taller (vis()) so paths clear the limb; loops on the orbit).
 - Quality bar (Caleb, Dec 22 2026, after rejecting watch_orrery as "just spinning planets"): every video needs a
   question viewers wait to see answered, something new every few seconds, and one real thing learned. Orbits must be
   true ellipses with the Sun off-centre. Better an empty posting slot than a weak video.
+- Visual standard (Caleb, Dec 22 2026, after "just a circle and a dot moving down" (tunnel) and "a triangle
+  'mountain' and a dot throwing another dot" (orbit)): build real-looking things, never stand-ins. People are 3D
+  figures, objects (balls, cannons, mountains) have detail and effects (trails, dust, sparks, glow), terrain is real
+  (rocky, snowy peaks, clouds, oceans), and towns or a person sit on any surface shown, for scale. The camera stays
+  close and follows the action, then pulls out for the big picture. No cones, plain spheres or bare gradients standing
+  in for real things. Graphs stay clean (no effects). If something is drawn bigger than life so it can be seen, say so
+  on screen ("drawn 3x taller"). Send stills for Caleb's look before every full render.
 - Follow line + series (Caleb, Dec 22 2026, all channels): workflow inputs `series_no` ("Universe Question #N" over
   the intro question and at the start of the caption) and `next_up` (title of the video posting next, shown ~2 s at
   52% as "NEXT QUESTION · FOLLOW"). Both work in rebrand-stem.yml too, so a finished run can get them without
