@@ -39,7 +39,7 @@ def full_quality_link(src=None, suffix=""):
         return ""
     tag = f"stem-{run}"
     name = "".join(c if c.isalnum() else "-" for c in title).strip("-")[:60] or "stem-video"
-    asset = out / f"{name}{suffix}.mp4"
+    asset = out / f"{name}{os.environ.get('ASSET_SUFFIX', '')}{suffix}.mp4"
     asset.write_bytes(src.read_bytes())
     r = subprocess.run(["gh", "release", "view", tag, "-R", repo], capture_output=True, text=True)
     if r.returncode != 0:

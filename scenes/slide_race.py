@@ -789,7 +789,7 @@ def build(params=None):
     ]
     beats = [
         {"t0": 2.5, "t1": 4.55, "style": "badge", "text": "SAME START. SAME FINISH.", "sub": "66 ft lower. No friction.",
-         "y": 1460},
+         "y": 1400},
         {"t0": 4.7, "t1": 7.1, "style": "kicker", "text": "STRAIGHT IS SHORTEST. WHO WINS?", "y": 1500},
         {"t0": 12.95, "t1": 14.75, "style": "badge", "text": "THE CYCLOID WINS", "sub": "aka the brachistochrone: shortest time",
          "y": 1460, "color": "#FDE68A"},
@@ -802,7 +802,7 @@ def build(params=None):
         {"t0": 29.45, "t1": 30.95, "style": "kicker", "text": "WHO REACHES THE BOTTOM FIRST?", "y": 1500},
         {"t0": 34.25, "t1": 36.9, "style": "kicker", "text": "SLOW MOTION...", "y": 1500},
         {"t0": 37.05, "t1": 39.6, "style": "badge", "text": "A PERFECT TIE. EVERY TIME.",
-         "sub": "Higher start, steeper slope, exactly enough faster", "y": 1460, "color": "#FDE68A"},
+         "sub": "Higher start, steeper slope, more speed", "y": 1400, "color": "#FDE68A"},
         {"t0": 39.7, "t1": 42.3, "style": "kicker", "text": "BERNOULLI ASKED THIS IN 1696", "y": 1500},
     ]
     labels = []
