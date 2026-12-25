@@ -569,8 +569,12 @@ def build(params=None):
         loc = pp + back * rad * 8.0 + ZUP * rad * 1.0 + side * rad * 0.8
         a1 = (c - loc).normalized()
         a2 = (pp - loc).normalized()
-        view = (a1 * 0.56 + a2 * 0.44).normalized()
-        up = (a1 - a2) - view * (a1 - a2).dot(view)
+        # planet held at a fixed spot (6 deg below centre), the comet's side towards the top of the frame
+        axis = a2.cross(a1)
+        if axis.length < 1e-6:
+            axis = ZUP.cross(a2)
+        view = Matrix.Rotation(math.radians(6.0), 3, axis.normalized()) @ a2
+        up = a1 - view * a1.dot(view)
         return loc, loc + view, up, 21
 
     def toward_sun(tau):

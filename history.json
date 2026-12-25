@@ -143,5 +143,21 @@
       "snow": "day"
     },
     "title": "Is the Shortest Slide the Fastest?"
+  },
+  {
+    "date": "2026-12-25",
+    "scene": "domino_tower",
+    "params": {
+      "ground": "salt_flat"
+    },
+    "title": "How Many Dominoes Reach Mount Everest?"
+  },
+  {
+    "date": "2026-12-25",
+    "scene": "halley_comet",
+    "params": {
+      "view": "default"
+    },
+    "title": "Where Does Halley's Comet Go Until 2061?"
   }
 ]

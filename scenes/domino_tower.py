@@ -599,7 +599,7 @@ def build(params=None):
         hits.append([vt0, 1.0 + 0.1 * n_ / 4])
         steps.append(vt0)
     beats.insert(0, {"t0": INTRO + 0.1, "t1": INTRO + PRE + 1.4, "style": "badge", "text": "EACH ONE 1.5X BIGGER",
-                     "sub": "A domino can knock over one about 1.5x its size", "y": 1460})
+                     "sub": "A domino can topple one 1.5x its size", "y": 1460})
     lv = 1
     for i in range(N):
         if i in (6, 14, 20, 28):

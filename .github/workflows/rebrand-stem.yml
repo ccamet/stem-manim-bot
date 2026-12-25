@@ -24,6 +24,10 @@ on:
         description: "Replace the video's title (blank = keep the planned one)"
         required: false
         default: ""
+      asset_suffix:
+        description: "Added to the release file names so new copies don't replace old ones, e.g. -v2"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -59,6 +63,20 @@ jobs:
           merge-multiple: true
           run-id: ${{ github.event.inputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Apply a saved patch (new beats, sound or caption), if remix/stem-<run>/info_patch.json exists
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          patch = pathlib.Path("remix/stem-${{ github.event.inputs.run_id }}/info_patch.json")
+          if patch.exists():
+              p = json.loads(patch.read_text())
+              plan_p = pathlib.Path("output/plan.json")
+              plan = json.loads(plan_p.read_text())
+              for key in ("info", "meta", "text"):
+                  plan.setdefault(key, {}).update(p.get(key, {}))
+              plan_p.write_text(json.dumps(plan))
+              print("patched", {k: list(v) for k, v in p.items() if isinstance(v, dict)})
+          PY
       - name: Compose once, encode one copy per channel
         env:
           WATERMARK_TEXT: ${{ vars.WATERMARK_TEXT }}
@@ -83,4 +101,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POST_AT: ${{ github.event.inputs.post_at }}
           SOURCE_RUN_ID: ${{ github.event.inputs.run_id }}
+          ASSET_SUFFIX: ${{ github.event.inputs.asset_suffix }}
         run: python send_discord.py
