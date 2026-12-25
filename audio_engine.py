@@ -182,8 +182,6 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         pre = np.clip(t / max(start, 0.1), 0, 1) * (t < start + 0.3)
         left += rum * pre * 0.10
         right += np.roll(rum, 600) * pre * 0.10
-        for k in range(int(start / (2 * beat))):
-            _add_kick(left, right, t, k * 2 * beat, amp=0.22 + 0.18 * (k * 2 * beat / max(start, 1)), decay=0.18)
         riser_m = (t > start - 2.2) & (t < start)
         tr = t[riser_m] - (start - 2.2)
         rs = _noise(tr.size, 9)
@@ -204,26 +202,41 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             sig = np.sign(np.sin(2 * np.pi * 1568 * tm)) * 0.09 * np.clip(tm / 0.004, 0, 1) * np.clip((0.55 - tm) / 0.08, 0, 1)
             left[m] += sig
             right[m] += sig
-        # driving beat from the first GO to the end
+        # engines revving on the line: detuned saw drones whose pitch climbs and wobbles until GO
+        m = t < start + 0.25
+        tm = t[m]
+        for k, (f0, amp) in enumerate(((55.0, 0.07), (82.5, 0.05), (110.0, 0.035))):
+            rev = f0 * (1.0 + 0.55 * (tm / max(start, 0.1)) ** 1.5 + 0.08 * np.sin(2 * np.pi * (1.3 + 0.4 * k) * tm) ** 2)
+            ph = 2 * np.pi * np.cumsum(rev) / SR
+            saw = 2 * ((ph / (2 * np.pi)) % 1.0) - 1
+            env = np.clip((start + 0.25 - tm) / 0.25, 0, 1)
+            left[m] += saw * amp * env
+            right[m] += np.roll(saw, 200 + 90 * k) * amp * env
+        _add_hit(left, right, t, 0.0, 1.2)
+        for g in go:
+            _add_hit(left, right, t, g, 1.6)
+        # driving beat from the very first frame (lighter before GO), full after
         bass_line = [-41, -41, -29, -41, -38, -38, -26, -36]  # E1 E1 E2 E1 G1 G1 G2 A1 (A4 = 0)
+        b0 = -int(start / beat)
         nb = int((d - start) / beat) + 1
-        for b in range(nb):
+        for b in range(b0, nb):
             st = start + b * beat
-            if st >= d or in_drop(st):
+            if st < 0 or st >= d or in_drop(st):
                 continue
-            _add_kick(left, right, t, st, amp=0.40, decay=0.16)
+            pre = 0.7 if st < start else 1.0
+            _add_kick(left, right, t, st, amp=0.40 * pre, decay=0.16)
             if b % 2 == 1:
-                _add_snare(left, right, t, st, amp=0.15, seed=b)
-            _add_tick(left, right, t, st + beat / 2, amp=0.07, pan=0.25, seed=b)
-            _add_tick(left, right, t, st + beat / 4, amp=0.03, pan=-0.25, seed=b + 7)
+                _add_snare(left, right, t, st, amp=0.15 * pre, seed=b % 997)
+            _add_tick(left, right, t, st + beat / 2, amp=0.07 * pre, pan=0.25, seed=b % 997)
+            _add_tick(left, right, t, st + beat / 4, amp=0.03 * pre, pan=-0.25, seed=b % 997 + 7)
             for half in (0, 1):
                 s0 = st + half * beat / 2
                 m = (t >= s0) & (t < s0 + beat / 2)
                 tm = t[m] - s0
-                f = 440.0 * 2 ** (bass_line[(2 * b + half) // 2 % 8] / 12.0)
+                f = 440.0 * 2 ** (bass_line[(2 * b + half) // 2 % 8 if b >= 0 else 0] / 12.0)
                 saw = 2 * ((f * tm) % 1.0) - 1
                 env = np.exp(-tm / 0.11) * np.clip(tm / 0.003, 0, 1)
-                sig = (0.6 * saw + 0.5 * np.sin(2 * np.pi * f * tm)) * env * 0.09
+                sig = (0.6 * saw + 0.5 * np.sin(2 * np.pi * f * tm)) * env * 0.09 * pre
                 left[m] += sig
                 right[m] += sig
         # beat dropouts (slow motion): a low drone instead
@@ -270,8 +283,9 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         beat = 60.0 / 84.0
         bar = 4 * beat
         levels = sorted(cues.get("levels", [[0.0, 1]]))
+        _add_hit(left, right, t, 0.0, 1.0)
         def level_at(x):
-            n = 1
+            n = 2
             for tt, nn in levels:
                 if x >= tt:
                     n = nn
@@ -283,7 +297,7 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             st = b * bar
             if st >= d:
                 break
-            n = level_at(st)
+            n = max(3, level_at(st))
             step = sum(1 for x in steps if x <= st)
             root = roots[b % 4] + min(step, 7)
             _add_pluck(left, right, t, st, _note(root - 24), amp=0.20, decay=1.2)
@@ -316,13 +330,15 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
         for k in range(int(d / span) + 1):
             st = k * span - 1.0
             env = _env_pad(t, max(0.0, st), span + 2.0, fade=3.0)
+            if k == 0:
+                env = np.where(t < (span + 2.0) / 2, 1.0, env)  # no fade-in: sound from the first frame
             for i, s_ in enumerate(chords[k % 2]):
                 _add_pad_voice(left, right, t, _note(s_), 0.11 if i < 2 else 0.07, env, detune=0.55)
                 _add_pad_voice(left, right, t, _note(s_ + 12), 0.03, env, detune=0.9)
         shape = 1.0 - 0.45 * np.exp(-((t - d * 0.5) / (d * 0.2)) ** 2)
         left *= shape
         right *= shape
-        for b in ([cues["bell"]] if cues.get("bell") is not None else []) + list(cues.get("bells", [])):
+        for b in [0.0] + ([cues["bell"]] if cues.get("bell") is not None else []) + list(cues.get("bells", [])):
             _add_pluck(left, right, t, float(b), _note(5), amp=0.16, decay=3.5, pan=-0.2)
             _add_pluck(left, right, t, float(b) + 0.03, _note(12), amp=0.08, decay=3.0, pan=0.2)
         for h in cues.get("hits", []):
@@ -417,7 +433,7 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             _add_pluck(left, right, t, st, base, amp=0.075, decay=0.9, pan=(-0.25 if i % 2 else 0.25))
             _add_pluck(left, right, t, st + 0.06, base * 1.5, amp=0.035, decay=0.6, pan=0.0)
 
-    master_env = _env_pad(t, 0.0, d, fade=0.55)
+    master_env = np.clip(t / 0.02, 0, 1) * np.clip((d - t) / 0.4, 0, 1)  # sound from the very first frame
     left *= master_env
     right *= master_env
 
