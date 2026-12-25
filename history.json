@@ -135,5 +135,13 @@
       "side": "right"
     },
     "title": "How Fast to Miss Earth Forever?"
+  },
+  {
+    "date": "2026-12-24",
+    "scene": "slide_race",
+    "params": {
+      "snow": "day"
+    },
+    "title": "Is the Shortest Slide the Fastest?"
   }
 ]
