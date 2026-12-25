@@ -167,6 +167,104 @@ def generate_soundtrack(out_wav: str, duration_sec: float = 8.0, mood: str = "de
             _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
         accents = []
 
+    elif mood_key == "race":
+        # Racing: rumble + riser before the start, beep-beep-beep-GO lights, a 172 bpm driving beat with a
+        # pumping saw bass, rising wind whooshes while riders are moving, finish-line hits and a crowd roar.
+        # cues: countdown [t..], go [t..], runs [[t0, t1]..], finish [[t, w]..], cheer [t..], drop [[t0, t1]..]
+        beat = 60.0 / 172.0
+        go = sorted(float(x) for x in cues.get("go", [])) or [0.0]
+        drops = [tuple(map(float, x)) for x in cues.get("drop", [])]
+        start = go[0]
+        in_drop = lambda x: any(a <= x < b for a, b in drops)  # noqa: E731
+        # pre-start: low rumble and a riser into the first GO
+        rum = np.convolve(_noise(n, 5), np.ones(400) / 400.0, mode="same")
+        rum /= np.max(np.abs(rum)) + 1e-9
+        pre = np.clip(t / max(start, 0.1), 0, 1) * (t < start + 0.3)
+        left += rum * pre * 0.10
+        right += np.roll(rum, 600) * pre * 0.10
+        for k in range(int(start / (2 * beat))):
+            _add_kick(left, right, t, k * 2 * beat, amp=0.22 + 0.18 * (k * 2 * beat / max(start, 1)), decay=0.18)
+        riser_m = (t > start - 2.2) & (t < start)
+        tr = t[riser_m] - (start - 2.2)
+        rs = _noise(tr.size, 9)
+        if rs.size >= 8:
+            rs = rs - np.convolve(rs, np.ones(8) / 8.0, mode="same")
+            left[riser_m] += rs * (tr / 2.2) ** 2 * 0.12
+            right[riser_m] += rs * (tr / 2.2) ** 2 * 0.12
+        # countdown beeps (start-light style) and GO tones
+        for c in cues.get("countdown", []):
+            m = (t >= c) & (t < c + 0.16)
+            tm = t[m] - c
+            sig = np.sign(np.sin(2 * np.pi * 784 * tm)) * 0.10 * np.clip(tm / 0.004, 0, 1) * np.clip((0.16 - tm) / 0.02, 0, 1)
+            left[m] += sig
+            right[m] += sig
+        for g in go:
+            m = (t >= g) & (t < g + 0.55)
+            tm = t[m] - g
+            sig = np.sign(np.sin(2 * np.pi * 1568 * tm)) * 0.09 * np.clip(tm / 0.004, 0, 1) * np.clip((0.55 - tm) / 0.08, 0, 1)
+            left[m] += sig
+            right[m] += sig
+        # driving beat from the first GO to the end
+        bass_line = [-41, -41, -29, -41, -38, -38, -26, -36]  # E1 E1 E2 E1 G1 G1 G2 A1 (A4 = 0)
+        nb = int((d - start) / beat) + 1
+        for b in range(nb):
+            st = start + b * beat
+            if st >= d or in_drop(st):
+                continue
+            _add_kick(left, right, t, st, amp=0.40, decay=0.16)
+            if b % 2 == 1:
+                _add_snare(left, right, t, st, amp=0.15, seed=b)
+            _add_tick(left, right, t, st + beat / 2, amp=0.07, pan=0.25, seed=b)
+            _add_tick(left, right, t, st + beat / 4, amp=0.03, pan=-0.25, seed=b + 7)
+            for half in (0, 1):
+                s0 = st + half * beat / 2
+                m = (t >= s0) & (t < s0 + beat / 2)
+                tm = t[m] - s0
+                f = 440.0 * 2 ** (bass_line[(2 * b + half) // 2 % 8] / 12.0)
+                saw = 2 * ((f * tm) % 1.0) - 1
+                env = np.exp(-tm / 0.11) * np.clip(tm / 0.003, 0, 1)
+                sig = (0.6 * saw + 0.5 * np.sin(2 * np.pi * f * tm)) * env * 0.09
+                left[m] += sig
+                right[m] += sig
+        # beat dropouts (slow motion): a low drone instead
+        for a, b in drops:
+            env = _env_pad(t, a, b - a, fade=0.25)
+            _add_pad_voice(left, right, t, _note(-41), 0.10, env, detune=0.4)
+            _add_pad_voice(left, right, t, _note(-34), 0.05, env, detune=0.6)
+        # wind whoosh while riders move: noise that brightens and swells through each run
+        for a, b in cues.get("runs", []):
+            a, b = float(a), float(b)
+            m = (t >= a) & (t < b + 0.6)
+            tm = t[m] - a
+            if tm.size < 64:
+                continue
+            nz = _noise(tm.size, int(a * 100))
+            lo = np.convolve(nz, np.ones(60) / 60.0, mode="same")
+            hi = np.convolve(nz, np.ones(6) / 6.0, mode="same")
+            u = np.clip(tm / max(b - a, 0.1), 0, 1)
+            sig = (lo * (1 - u) * 2.2 + hi * u * 0.9) * (0.15 + 0.85 * u) * np.clip((b + 0.6 - a - tm) / 0.6, 0, 1)
+            left[m] += sig * 0.11
+            right[m] += np.roll(sig, 300) * 0.11
+        for h in cues.get("finish", []):
+            _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
+            _add_pluck(left, right, t, float(h[0]), _note(7), amp=0.05, decay=0.4, pan=0.0)
+        # crowd roar: many band-limited noise layers that swell and fade
+        for c in cues.get("cheer", []):
+            c = float(c)
+            m = (t >= c) & (t < c + 3.0)
+            tm = t[m] - c
+            if tm.size < 64:
+                continue
+            nz = _noise(tm.size, int(c * 10))
+            band = np.convolve(nz, np.ones(5) / 5.0, mode="same") - np.convolve(nz, np.ones(40) / 40.0, mode="same")
+            wob = 1 + 0.35 * np.sin(2 * np.pi * 3.1 * tm) * np.sin(2 * np.pi * 0.7 * tm)
+            env = np.clip(tm / 0.25, 0, 1) * np.exp(-np.maximum(tm - 0.6, 0) / 0.9)
+            left[m] += band * env * wob * 0.16
+            right[m] += np.roll(band, 700) * env * wob * 0.16
+        for h in cues.get("hits", []):
+            _add_hit(left, right, t, float(h[0]), float(h[1]) if len(h) > 1 else 1.0)
+        accents = []
+
     elif mood_key == "counting_up":
         # 84 bpm, A minor, dry tick on every 8th, low note each bar, a new layer each time the count steps up
         beat = 60.0 / 84.0

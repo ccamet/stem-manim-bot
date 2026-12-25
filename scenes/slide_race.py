@@ -41,7 +41,7 @@ NSEC = 220                # cross sections along each chute
 META = {
     "id": "slide_race",
     "style": "deep_space",
-    "mood": "parade",
+    "mood": "race",
     "equation": "",
     "default_title": "Which Slide Is Fastest?",
     "default_hook": "RACE",
@@ -791,7 +791,8 @@ def build(params=None):
         {"t0": 2.5, "t1": 4.55, "style": "badge", "text": "SAME START. SAME FINISH.", "sub": "66 ft lower. No friction.",
          "y": 1460},
         {"t0": 4.7, "t1": 7.1, "style": "kicker", "text": "STRAIGHT IS SHORTEST. WHO WINS?", "y": 1500},
-        {"t0": 12.95, "t1": 14.75, "style": "kicker", "text": "THE CYCLOID WINS", "y": 1500, "color": "#FDE68A"},
+        {"t0": 12.95, "t1": 14.75, "style": "badge", "text": "THE CYCLOID WINS", "sub": "aka the brachistochrone: shortest time",
+         "y": 1460, "color": "#FDE68A"},
         {"t0": 14.85, "t1": 18.5, "style": "kicker", "text": "REPLAY: HALF SPEED", "y": 1500},
         {"t0": 18.65, "t1": 22.3, "style": "kicker", "text": "STEEP START = SPEED EARLY", "y": 1500, "color": "#FDE68A"},
         {"t0": 22.45, "t1": 25.3, "style": "badge", "text": "TOO DEEP IS SLOW TOO", "sub": "The dip loses time climbing back up",
@@ -808,10 +809,17 @@ def build(params=None):
     for i, (kind, label, y, col) in enumerate(LANES):
         labels.append({"obj": f"Rider_{kind}", "t0": 2.5, "t1": 9.0, "kind": "text", "text": label, "dy": -70,
                        "color": "#" + "".join(f"{int(c * 255):02X}" for c in col)})
-    hits = [[R1 + tt, 0.8 + 0.4 * k] for k, tt in enumerate(sorted(times1))]
-    hits += [[RP0 + tt / RP_RATE, 0.6] for tt in sorted(times1)]
-    hits += [[SM0 + (t2 - SM_FROM) / SM_RATE, 2.2], [R2, 0.6], [R1, 0.6], [7.25, 0.4], [7.85, 0.4], [8.45, 0.4],
-             [MORPH0, 1.0], [BACK0, 1.0]]
+    tie = SM0 + (t2 - SM_FROM) / SM_RATE
+    sound = {
+        "countdown": [7.2, 7.8, 8.4],
+        "go": [R1, R2],
+        "runs": [[R1, R1 + max(times1)], [RP0, RP0 + max(times1) / RP_RATE], [R2, SM0], [SM0, tie]],
+        "finish": [[R1 + tt, 0.8 + 0.4 * k] for k, tt in enumerate(sorted(times1))]
+        + [[RP0 + tt / RP_RATE, 0.5] for tt in sorted(times1)] + [[tie, 2.2]],
+        "cheer": [R1 + min(times1), tie],
+        "drop": [[SM0, tie]],
+        "hits": [[MORPH0, 0.8], [BACK0, 0.8]],
+    }
     return {
         "frames": frames,
         "fps": fps,
@@ -827,7 +835,7 @@ def build(params=None):
         "intro_end": 2.3,
         "intro": "question",
         "minimal": True,
-        "sound": {"hits": hits},
+        "sound": sound,
     }
 
 

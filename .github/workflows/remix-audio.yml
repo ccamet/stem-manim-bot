@@ -1,0 +1,47 @@
+name: Remix STEM audio
+
+# Swap the soundtrack (and optionally add a timed overlay) on a finished release without re-rendering.
+# Put remix/<release tag>/audio.flac (+ optional overlay.png and remix.json) in the repo, then run this.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. stem-51658212683"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  remix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: Remix both copies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -e
+          dir="remix/$TAG"
+          test -f "$dir/audio.flac"
+          mkdir -p src out
+          gh release download "$TAG" -D src -p '*.mp4'
+          suffix=$(python3 -c "import json,os;p='$dir/remix.json';print(json.load(open(p)).get('suffix','-remix') if os.path.exists(p) else '-remix')")
+          for f in src/*.mp4; do
+            b=$(basename "$f" .mp4)
+            case "$b" in *-race|*-remix) continue;; esac
+            if [ -f "$dir/overlay.png" ]; then
+              read t0 t1 fi fo < <(python3 -c "import json;j=json.load(open('$dir/remix.json'));print(j['overlay_t0'],j['overlay_t1'],j['fade_in'],j['fade_out'])")
+              ffmpeg -v error -y -i "$f" -loop 1 -i "$dir/overlay.png" -i "$dir/audio.flac" -filter_complex \
+                "[1:v]format=rgba,fade=t=in:st=$fi:d=0.2:alpha=1,fade=t=out:st=$fo:d=0.2:alpha=1[s];[0:v][s]overlay=0:0:enable='between(t,$t0,$t1)':shortest=1[v]" \
+                -map "[v]" -map 2:a -c:v libx264 -crf 17 -preset medium -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 \
+                -shortest -movflags +faststart "out/$b$suffix.mp4"
+            else
+              ffmpeg -v error -y -i "$f" -i "$dir/audio.flac" -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -ar 48000 \
+                -shortest -movflags +faststart "out/$b$suffix.mp4"
+            fi
+          done
+          ls -la out
+          gh release upload "$TAG" out/*.mp4 --clobber
