@@ -15,7 +15,8 @@ from types import SimpleNamespace
 DEFAULT_MODEL = "claude-opus-5-6"
 PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-sonnet-5-6": (2.0, 10.0)}   # dollars per million tokens, in and out (2026-12)
 SEARCH_PRICE = 0.01        # dollars per web search
-MAX_SEARCHES = 10
+MAX_SEARCHES = 10          # what earlier searches found is read from the cache: five cost $0.29, but gave only 3 topics instead of 12
+CACHE_READ = 0.05          # share of the normal price for what was read before
 
 
 class ClaudeClient:
@@ -58,6 +59,7 @@ class ClaudeClient:
             ask["system"] = system_instruction
         if tools:
             ask["tools"] = [{"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES}]
+            ask["cache_control"] = {"type": "ephemeral"}
         text = ""
         for _ in range(6):   # a long search can pause; sending the answer so far back lets it go on
             with self.sdk.beta.messages.stream(**ask) as stream:
@@ -77,10 +79,10 @@ class ClaudeClient:
     def _count(self, r) -> None:
         u, (inp, out) = r.usage, PRICES.get(self.model, PRICES[DEFAULT_MODEL])
         searches = getattr(getattr(u, "server_tool_use", None), "web_search_requests", 0) or 0
-        cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + 0.1 * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6 + searches * SEARCH_PRICE
+        cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + CACHE_READ * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6 + searches * SEARCH_PRICE
         with self.lock:
             self.spent += cost
-            print(f"  [CLAUDE] {u.input_tokens} in, {u.output_tokens} out{f', {searches} searches' if searches else ''}: about ${cost:.3f}, run so far ${self.spent:.2f}")
+            print(f"  [CLAUDE] {u.input_tokens} in, {u.cache_read_input_tokens or 0} from cache, {u.output_tokens} out{f', {searches} searches' if searches else ''}: about ${cost:.3f}, run so far ${self.spent:.2f}")
 
 
 def _gemini():
