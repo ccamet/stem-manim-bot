@@ -111,10 +111,10 @@ def gemini_text(meta, info, history):
         "caption": meta.get("default_caption", meta["default_title"] + " #science #physics #satisfying #stem"),
         "source": "template",
     }
-    if not os.environ.get("GEMINI_API_KEY"):
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("GEMINI_API_KEY")):
         return fallback
     try:
-        from google import genai
+        from claude_llm import make_client, provider
         from pydantic import BaseModel
 
         class Text(BaseModel):
@@ -146,7 +146,7 @@ def gemini_text(meta, info, history):
             f"\nEXAMPLE TITLE: {meta['default_title']}\nEXAMPLE HOOK: {meta['default_hook']}\n"
             f"Do not reuse these recent titles: {recent}"
         )
-        client = genai.Client()
+        client = make_client()
         ok_nums = allowed_numbers(meta, info)
         feedback = ""
         for attempt in range(3):
@@ -180,7 +180,7 @@ def gemini_text(meta, info, history):
                 problems.append("caption needs exactly 4 hashtags")
             if not problems:
                 return {"title": t.title.strip(), "hook": t.hook.strip().upper(), "payoff": t.payoff.strip(),
-                        "caption": t.caption.strip(), "source": "gemini"}
+                        "caption": t.caption.strip(), "source": provider()}
             feedback = (f"\n\nYour last answer:\n{t.model_dump_json()}\n\nIt had problems: " + "; ".join(problems)
                         + ". Fix them and keep the rest.")
             log(f"[text] attempt {attempt + 1} rejected: {problems}")
@@ -240,8 +240,8 @@ def validate_scene_code(code, workdir):
 
 
 def gemini_custom_scene(history):
-    from google import genai
-    client = genai.Client()
+    from claude_llm import make_client
+    client = make_client()
     recent = [h.get("title", "") for h in history[-30:]]
     ask = ("Invent one striking, physically accurate STEM visual (space, math, physics, nature geometry) that is "
            f"not one of: {recent}. " + CUSTOM_RULES)
@@ -297,7 +297,7 @@ def step_plan(forced_scene=None, seconds=None):
 
     rate = float(os.environ.get("CUSTOM_SCENE_RATE", "0") or 0)
     code = None
-    if not forced_scene and rate > 0 and random.random() < rate and os.environ.get("GEMINI_API_KEY"):
+    if not forced_scene and rate > 0 and random.random() < rate and (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("GEMINI_API_KEY")):
         try:
             code = gemini_custom_scene(history)
         except Exception as e:

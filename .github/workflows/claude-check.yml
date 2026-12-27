@@ -1,0 +1,22 @@
+# One tiny Claude call (under a cent): shows that the ANTHROPIC_API_KEY secret works.
+name: Claude key check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q "anthropic>=2.25,<3"
+      - name: Ask Claude one thing
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::error::There is no ANTHROPIC_API_KEY secret in this repository yet"; exit 1; fi
+          python claude_llm.py

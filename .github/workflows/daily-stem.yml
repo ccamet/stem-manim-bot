@@ -62,6 +62,10 @@ jobs:
       - name: Pick scene, write text, test-render a preview frame
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCRIPT_PROVIDER: ${{ vars.SCRIPT_PROVIDER }}   # blank = Claude when its key is set, else Gemini
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          CLAUDE_RUN_LIMIT: ${{ vars.CLAUDE_RUN_LIMIT }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           SCENE: ${{ github.event.inputs.scene }}
           CUSTOM_SCENE_RATE: ${{ vars.CUSTOM_SCENE_RATE }}
