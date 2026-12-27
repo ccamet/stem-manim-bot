@@ -8,7 +8,7 @@ posted Tue/Thu/Sat once the repo is public; while it is private, scheduled runs 
 still work).
 
 ## Standing rules
-- Runtime LLM is Gemini (`GEMINI_API_KEY`). Don't switch providers unless the owner asks.
+- Claude API (Caleb, 2026-12-26: use the monthly Claude credits for everything): with the secret `ANTHROPIC_API_KEY`, Claude (`claude-opus-5-6`) does the writing, else Gemini; Gemini also takes over when the credits run out (`claude_llm.py`, the same file in all four video bots). Repo variables: `SCRIPT_PROVIDER` (claude or gemini), `CLAUDE_MODEL`, `CLAUDE_RUN_LIMIT` (dollars per run, default 3). `claude-check.yml` = one tiny call that tests the key.
 - Secrets in GitHub: GEMINI_API_KEY, DISCORD_WEBHOOK_URL. Never ask for keys in chat.
 - Channel: **Visual Universe**, handle **@visual..universe** (two dots). the watermark sits above the bottom safe area
   (YouTube copy: @visual..universe3, see below).
